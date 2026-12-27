@@ -11,7 +11,7 @@ backends.
 | Path | Contents |
 |---|---|
 | [`docs/`](docs) | Storage specification and design decisions |
-| `go/` | Go library (planned) |
+| [`go/`](go) | Go library (`github.com/lucasrochagit/nexus/go`) |
 | `typescript/` | TypeScript library for Node.js (planned) |
 | `dashboard/` | Flutter dashboard to manage the configs (planned) |
 
