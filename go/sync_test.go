@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -68,6 +69,19 @@ func (p *remoteProvider) loadsOf(group Group) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.loads[group]
+}
+
+// interruptedProvider can block until the context is done.
+type interruptedProvider struct {
+	stubProvider
+	block atomic.Bool
+}
+
+func (p *interruptedProvider) GetAll(ctx context.Context, _ Group) (map[string][]byte, error) {
+	if p.block.Load() {
+		<-ctx.Done()
+	}
+	return nil, ctx.Err()
 }
 
 // logBuffer can be read while the client is writing logs in the background.
@@ -255,6 +269,19 @@ func TestClientClose(t *testing.T) {
 			provider.set(2, nil)
 			time.Sleep(time.Hour)
 			assert.Equal(t, 1, client.GetInt(ctx, "key", 0))
+		})
+	})
+	t.Run("Should not log a failure if an update is interrupted", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			provider := &interruptedProvider{}
+			client, logs, err := startTestClient(t, Options{Provider: provider, RefreshInterval: time.Minute})
+			assert.NoError(t, err)
+
+			provider.block.Store(true)
+			time.Sleep(time.Minute)
+			synctest.Wait() // the update is waiting for the provider
+			assert.NoError(t, client.Close())
+			assert.Empty(t, logs.String())
 		})
 	})
 	t.Run("Should close the provider even if the client was not started", func(t *testing.T) {

@@ -95,6 +95,9 @@ func (c *Client) keepUpdated(ctx context.Context, err error) {
 		updateCtx, cancel := context.WithTimeout(ctx, updateTimeout)
 		err = c.update(updateCtx)
 		cancel()
+		if ctx.Err() != nil { // closed during the update
+			return
+		}
 	}
 }
 
