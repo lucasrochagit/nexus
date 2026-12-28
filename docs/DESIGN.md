@@ -152,13 +152,14 @@ O nome do prefixo é configurável (padrão `nexus`), mas ele não pode ser desl
 
 Os últimos valores válidos são sempre mantidos.
 
-| Motivo | Exemplo | Comportamento |
-|---|---|---|
-| Temporário | Conexão caiu, tempo esgotado, Redis iniciando | Repete com espera crescente |
-| Permanente | Senha errada, sem permissão, chave que não é Hash | Registra erro e não insiste; só tenta de novo com aviso, reconexão, recarga periódica ou reinício |
+A biblioteca registra o erro em log e tenta de novo com espera crescente, de até 1 minuto, mesmo com
+a recarga periódica desligada. Vale para qualquer erro, inclusive uma senha errada.
 
-O provider pode marcar um erro como permanente. Sem a marca, ele é temporário. Config inválida e
-grupo inexistente não são falhas de carga (`SPEC.md` §7).
+**Por quê:** separar falhas temporárias de permanentes obrigaria quem cria um provider a classificar
+cada erro. Uma tentativa por minuto não pesa, e a aplicação se recupera sozinha quando o problema é
+corrigido.
+
+Config inválida e grupo inexistente não são falhas de carga (`SPEC.md` §7).
 
 ### D9. Inicialização em duas etapas
 
@@ -181,7 +182,7 @@ grupo inexistente não são falhas de carga (`SPEC.md` §7).
 
 ```go
 type Provider interface {
-    Get(ctx context.Context, group Group, key string) (raw []byte, found bool, err error)
+    Get(ctx context.Context, group Group, key string) (data []byte, found bool, err error)
     GetAll(ctx context.Context, group Group) (map[string][]byte, error)
 }
 
@@ -203,6 +204,9 @@ interface Provider {
 }
 ```
 
+`kind` separa o namespace de uma aplicação de um scope. Os dois podem ter o mesmo nome e guardar
+configs diferentes, então o nome sozinho não basta.
+
 Regras para quem cria um provider:
 
 1. **Diferenciar "não existe" de "falhou".** Senão, uma queda pareceria remoção de configs.
@@ -211,6 +215,8 @@ Regras para quem cria um provider:
 3. **Avisar o grupo que mudou, não o valor.** Avisos repetidos ou fora de ordem não causam
    problema.
 4. **Avisar todos os grupos ao reconectar**, porque avisos podem ter se perdido.
+
+Em Go, `Subscribe` começa a escutar e retorna; a escuta dura até o `ctx` terminar.
 
 ### D11. Provider de Redis
 
@@ -229,6 +235,14 @@ Regras para quem cria um provider:
 
 Entrega valores definidos no código, para testar uma aplicação sem Redis:
 
+```go
+nexus.LocalProvider{
+    Namespace: map[string]any{"new_checkout_flow": true},
+    Global:    map[string]any{"maintenance": false},
+    Scopes:    map[string]map[string]any{"payments": {"max_amount": 500}},
+}
+```
+
 ```ts
 new LocalProvider({
   namespace: { new_checkout_flow: true },
@@ -236,6 +250,8 @@ new LocalProvider({
   scopes: { payments: { max_amount: 500 } },
 });
 ```
+
+O tipo da config vem do valor. Em Go, `500` é `integer` e `500.0` é `float`.
 
 ### D13. Leitura por tipo
 
