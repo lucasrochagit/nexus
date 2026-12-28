@@ -11,6 +11,13 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+var (
+	testNamespace = Group{Kind: GroupNamespace, Name: "checkout-api"}
+	testGlobal    = Group{Kind: GroupScope, Name: "global"}
+	testPayments  = Group{Kind: GroupScope, Name: "payments"}
+	testOrders    = Group{Kind: GroupScope, Name: "orders"}
+)
+
 // stubProvider returns fixed data, or an error, for any group.
 type stubProvider struct {
 	configs map[string][]byte
@@ -53,38 +60,36 @@ func loadAll(t *testing.T, client *Client) {
 	assert.NoError(t, client.update(context.Background()))
 }
 
-func TestNew(t *testing.T) {
-	t.Run("Should use the defaults if only the required options are set", func(t *testing.T) {
-		client, err := New(Options{Namespace: "checkout-api", Provider: LocalProvider{}})
-		assert.NoError(t, err)
-		assert.Equal(t, ModeMemory, client.mode)
-		assert.Equal(t, defaultReadTimeout, client.readTimeout)
-		assert.Equal(t, defaultFallbackLogInterval, client.fallbackLog.interval)
-		assert.Equal(t, slog.Default(), client.logger)
+func TestOptionsSetDefaults(t *testing.T) {
+	t.Run("Should fill only the options that are not set", func(t *testing.T) {
+		opts := Options{ReadTimeout: time.Second}
+		opts.setDefaults()
+		assert.Equal(t, ModeMemory, opts.Mode)
+		assert.Equal(t, time.Second, opts.ReadTimeout)
+		assert.Equal(t, defaultFallbackLogInterval, opts.FallbackLogInterval)
+		assert.Equal(t, slog.Default(), opts.Logger)
 	})
 	t.Run("Should ignore the log interval if all fallbacks must be logged", func(t *testing.T) {
-		client, err := New(Options{
-			Namespace:           "checkout-api",
-			Provider:            LocalProvider{},
-			FallbackLogInterval: time.Hour,
-			LogAllFallbacks:     true,
-		})
-		assert.NoError(t, err)
-		assert.Zero(t, client.fallbackLog.interval)
+		opts := Options{FallbackLogInterval: time.Hour, LogAllFallbacks: true}
+		opts.setDefaults()
+		assert.Zero(t, opts.FallbackLogInterval)
 	})
+}
+
+func TestNew(t *testing.T) {
 	t.Run("Should return an error if an option is invalid", func(t *testing.T) {
 		tests := []struct {
 			opts Options
 			want string
 		}{
-			{Options{Provider: LocalProvider{}}, "namespace"},
-			{Options{Namespace: "a:b", Provider: LocalProvider{}}, "namespace"},
+			{Options{Provider: &stubProvider{}}, "namespace"},
+			{Options{Namespace: "a:b", Provider: &stubProvider{}}, "namespace"},
 			{Options{Namespace: "checkout-api"}, "provider"},
-			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, Scopes: []string{"a b"}}, "scope"},
-			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, Mode: 9}, "mode"},
-			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, ReadTimeout: -1}, "timeout"},
-			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, FallbackLogInterval: -1}, "log interval"},
-			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, RefreshInterval: -1}, "refresh interval"},
+			{Options{Namespace: "checkout-api", Provider: &stubProvider{}, Scopes: []string{"a b"}}, "scope"},
+			{Options{Namespace: "checkout-api", Provider: &stubProvider{}, Mode: 9}, "mode"},
+			{Options{Namespace: "checkout-api", Provider: &stubProvider{}, ReadTimeout: -1}, "timeout"},
+			{Options{Namespace: "checkout-api", Provider: &stubProvider{}, FallbackLogInterval: -1}, "log interval"},
+			{Options{Namespace: "checkout-api", Provider: &stubProvider{}, RefreshInterval: -1}, "refresh interval"},
 		}
 		for _, test := range tests {
 			_, err := New(test.opts)

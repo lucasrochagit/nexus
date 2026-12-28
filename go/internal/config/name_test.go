@@ -1,4 +1,4 @@
-package nexus
+package config
 
 import (
 	"testing"
@@ -10,7 +10,7 @@ func TestValidName(t *testing.T) {
 	t.Run("Should return true if name is valid", func(t *testing.T) {
 		names := []string{"checkout-api", "new_checkout-flow", "v2", "-"}
 		for _, name := range names {
-			assert.True(t, validName(name))
+			assert.True(t, ValidName(name))
 		}
 	})
 	t.Run("Should return false if name is invalid", func(t *testing.T) {
@@ -26,7 +26,7 @@ func TestValidName(t *testing.T) {
 			"promoção",
 		}
 		for _, name := range names {
-			assert.False(t, validName(name))
+			assert.False(t, ValidName(name))
 		}
 	})
 }

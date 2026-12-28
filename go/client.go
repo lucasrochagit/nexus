@@ -5,63 +5,14 @@ package nexus
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/lucasrochagit/nexus/go/internal/config"
+	"github.com/lucasrochagit/nexus/go/internal/fallbacklog"
 )
-
-// Mode defines where configs are read from.
-type Mode int
-
-const (
-	// ModeMemory loads the configs into memory and reads them from there. If the
-	// provider fails, the last loaded values are still used.
-	ModeMemory Mode = iota
-
-	// ModeDirect asks the provider for the config on every read.
-	ModeDirect
-)
-
-const (
-	defaultReadTimeout         = 500 * time.Millisecond
-	defaultFallbackLogInterval = time.Minute
-)
-
-// Options configures a Client. Namespace and Provider are required.
-type Options struct {
-	// Namespace identifies the application that owns the configs.
-	Namespace string
-
-	// Scopes lists the scopes that the application reads besides its own
-	// namespace. The global scope is always available.
-	Scopes []string
-
-	// Provider is where the configs come from.
-	Provider Provider
-
-	// Mode is ModeMemory by default.
-	Mode Mode
-
-	// ReadTimeout limits how long a read waits for the provider in ModeDirect.
-	// It is 500ms by default.
-	ReadTimeout time.Duration
-
-	// RefreshInterval makes ModeMemory load all configs again at this interval,
-	// besides when the provider notifies a change. It is off by default.
-	RefreshInterval time.Duration
-
-	// FallbackLogInterval is the minimum time between logs of the same config
-	// returning its fallback for the same reason. It is one minute by default.
-	FallbackLogInterval time.Duration
-
-	// LogAllFallbacks logs every fallback, ignoring FallbackLogInterval.
-	LogAllFallbacks bool
-
-	// Logger is slog.Default() by default.
-	Logger *slog.Logger
-}
 
 // Client reads the configs of an application. Its Get methods read from the
 // application's namespace. It is safe for concurrent use.
@@ -73,11 +24,11 @@ type Client struct {
 	readTimeout     time.Duration
 	refreshInterval time.Duration
 	logger          *slog.Logger
-	fallbackLog     *fallbackLog
+	fallbackLog     *fallbacklog.Log
 
 	// configs has the configs in memory, by group and name. It has an entry for
 	// each group that the application can read, which is nil until loaded.
-	configs map[Group]map[string]config
+	configs map[Group]map[string]config.Config
 	ready   bool         // all groups were loaded at least once
 	mu      sync.RWMutex // guards configs and ready
 
@@ -93,46 +44,17 @@ type Client struct {
 
 // New validates opts and returns a Client. It does not access the provider.
 func New(opts Options) (*Client, error) {
-	if !validName(opts.Namespace) {
-		return nil, fmt.Errorf("nexus: invalid namespace %q", opts.Namespace)
+	if err := opts.validate(); err != nil {
+		return nil, err
 	}
-	if opts.Provider == nil {
-		return nil, errors.New("nexus: provider is required")
-	}
-	if opts.Mode != ModeMemory && opts.Mode != ModeDirect {
-		return nil, fmt.Errorf("nexus: invalid mode %d", opts.Mode)
-	}
-	if opts.ReadTimeout < 0 {
-		return nil, errors.New("nexus: read timeout cannot be negative")
-	}
-	if opts.RefreshInterval < 0 {
-		return nil, errors.New("nexus: refresh interval cannot be negative")
-	}
-	if opts.FallbackLogInterval < 0 {
-		return nil, errors.New("nexus: fallback log interval cannot be negative")
-	}
-	if opts.ReadTimeout == 0 {
-		opts.ReadTimeout = defaultReadTimeout
-	}
-	if opts.FallbackLogInterval == 0 {
-		opts.FallbackLogInterval = defaultFallbackLogInterval
-	}
-	if opts.LogAllFallbacks {
-		opts.FallbackLogInterval = 0
-	}
-	if opts.Logger == nil {
-		opts.Logger = slog.Default()
-	}
+	opts.setDefaults()
 
 	namespace := Group{Kind: GroupNamespace, Name: opts.Namespace}
-	configs := map[Group]map[string]config{
+	configs := map[Group]map[string]config.Config{
 		namespace:                             nil,
-		{Kind: GroupScope, Name: globalScope}: nil,
+		{Kind: GroupScope, Name: GlobalScope}: nil,
 	}
 	for _, scope := range opts.Scopes {
-		if !validName(scope) {
-			return nil, fmt.Errorf("nexus: invalid scope %q", scope)
-		}
 		configs[Group{Kind: GroupScope, Name: scope}] = nil
 	}
 
@@ -142,7 +64,7 @@ func New(opts Options) (*Client, error) {
 		readTimeout:     opts.ReadTimeout,
 		refreshInterval: opts.RefreshInterval,
 		logger:          opts.Logger,
-		fallbackLog:     newFallbackLog(opts.Logger, opts.FallbackLogInterval),
+		fallbackLog:     fallbacklog.New(opts.Logger, opts.FallbackLogInterval),
 		configs:         configs,
 		changed:         make(chan struct{}, 1),
 	}
@@ -152,7 +74,7 @@ func New(opts Options) (*Client, error) {
 
 // Global returns a Reader for the configs shared by all applications.
 func (c *Client) Global() Reader {
-	return c.Scope(globalScope)
+	return c.Scope(GlobalScope)
 }
 
 // Scope returns a Reader for the configs of a scope. If the scope is not in
@@ -169,9 +91,9 @@ func (c *Client) load(ctx context.Context, group Group) error {
 		return fmt.Errorf("nexus: load %s %q: %w", group.Kind, group.Name, err)
 	}
 
-	configs := make(map[string]config, len(data))
+	configs := make(map[string]config.Config, len(data))
 	for key, raw := range data {
-		cfg, err := parseConfig(raw)
+		cfg, err := config.Parse(raw)
 		if err != nil {
 			c.logger.Warn("nexus: invalid config ignored",
 				string(group.Kind), group.Name, "key", key, "error", err)
@@ -188,21 +110,21 @@ func (c *Client) load(ctx context.Context, group Group) error {
 
 // find returns a config from memory or from the provider, depending on the
 // mode.
-func (c *Client) find(ctx context.Context, group Group, key string) (config, error) {
+func (c *Client) find(ctx context.Context, group Group, key string) (config.Config, error) {
 	c.mu.RLock()
 	configs, declared := c.configs[group]
 	c.mu.RUnlock()
 	if !declared {
-		return config{}, errNotDeclared
+		return config.Config{}, fallbacklog.ErrNotDeclared
 	}
 
 	if c.mode == ModeMemory {
 		if configs == nil {
-			return config{}, errNotLoaded
+			return config.Config{}, fallbacklog.ErrNotLoaded
 		}
 		cfg, found := configs[key]
 		if !found {
-			return config{}, errNotFound
+			return config.Config{}, fallbacklog.ErrNotFound
 		}
 		return cfg, nil
 	}
@@ -211,14 +133,14 @@ func (c *Client) find(ctx context.Context, group Group, key string) (config, err
 	defer cancel()
 	data, found, err := c.provider.Get(ctx, group, key)
 	if err != nil {
-		return config{}, fmt.Errorf("%w: %w", errProvider, err)
+		return config.Config{}, fmt.Errorf("%w: %w", fallbacklog.ErrProvider, err)
 	}
 	if !found {
-		return config{}, errNotFound
+		return config.Config{}, fallbacklog.ErrNotFound
 	}
-	cfg, err := parseConfig(data)
+	cfg, err := config.Parse(data)
 	if err != nil {
-		return config{}, fmt.Errorf("%w: %w", errInvalid, err)
+		return config.Config{}, fmt.Errorf("%w: %w", fallbacklog.ErrInvalid, err)
 	}
 	return cfg, nil
 }

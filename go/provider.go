@@ -15,8 +15,8 @@ const (
 	GroupScope GroupKind = "scope"
 )
 
-// globalScope is the name of the scope shared by all applications.
-const globalScope = "global"
+// GlobalScope is the name of the scope shared by all applications.
+const GlobalScope = "global"
 
 // Group identifies a set of configs that are stored together. The global
 // configs are the scope named "global".

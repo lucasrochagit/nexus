@@ -56,10 +56,12 @@ receive changes made directly in Redis, enable its keyspace notifications
 
 ### Local
 
-To test an application without Redis, use `LocalProvider`:
+To test an application without Redis, use a provider with values defined in code:
 
 ```go
-provider := nexus.LocalProvider{
+import "github.com/lucasrochagit/nexus/go/localprovider"
+
+provider := localprovider.Provider{
 	Namespace: map[string]any{"new_checkout_flow": true},
 	Global:    map[string]any{"maintenance": false},
 	Scopes:    map[string]map[string]any{"payments": {"max_installments": 6}},

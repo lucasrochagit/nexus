@@ -145,7 +145,7 @@ func TestClientStart(t *testing.T) {
 		})
 	})
 	t.Run("Should return an error if already started or closed", func(t *testing.T) {
-		client, err := New(Options{Namespace: "checkout-api", Provider: LocalProvider{}})
+		client, err := New(Options{Namespace: "checkout-api", Provider: &remoteProvider{}})
 		assert.NoError(t, err)
 		assert.NoError(t, client.Start(ctx))
 		assert.ErrorContains(t, client.Start(ctx), "already started")
@@ -162,7 +162,7 @@ func TestClientStart(t *testing.T) {
 			_, logs, _ = startTestClient(t, Options{Provider: onlyProvider, RefreshInterval: time.Minute})
 			assert.Empty(t, logs.String())
 
-			_, logs, _ = startTestClient(t, Options{Provider: LocalProvider{}})
+			_, logs, _ = startTestClient(t, Options{Provider: &remoteProvider{}})
 			assert.Empty(t, logs.String())
 		})
 	})

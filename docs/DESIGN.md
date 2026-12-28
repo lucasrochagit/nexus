@@ -238,7 +238,7 @@ inscrição.
 Entrega valores definidos no código, para testar uma aplicação sem Redis:
 
 ```go
-nexus.LocalProvider{
+localprovider.Provider{
     Namespace: map[string]any{"new_checkout_flow": true},
     Global:    map[string]any{"maintenance": false},
     Scopes:    map[string]map[string]any{"payments": {"max_amount": 500}},
@@ -288,7 +288,16 @@ O padrão é 500 ms. Se o tempo acabar: log + fallback.
 
 **Por quê:** uma chave ausente em uma rota movimentada geraria centenas de logs por segundo.
 
-### D16. Organização em monorepo
+### D16. Organização da biblioteca em Go
+
+- Na raiz de `go/` fica só o que quem usa a biblioteca enxerga como `nexus`.
+- O que é interno fica em `internal/`, um pacote por assunto, e pode mudar sem quebrar ninguém.
+- Cada provider tem o próprio pacote: `localprovider` e `redisprovider`.
+
+**Por quê:** é a organização mais comum em bibliotecas Go. A pasta define o import, então a raiz é a
+API pública.
+
+### D17. Organização em monorepo
 
 SPEC, casos de teste, bibliotecas e dashboard ficam no repositório `nexus`.
 

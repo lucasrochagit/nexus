@@ -15,6 +15,22 @@ type limits struct {
 	MaxItems int `json:"max_items"`
 }
 
+// groupProvider has the configs of each group, as JSON.
+type groupProvider map[Group]map[string]string
+
+func (p groupProvider) Get(_ context.Context, group Group, key string) ([]byte, bool, error) {
+	data, found := p[group][key]
+	return []byte(data), found, nil
+}
+
+func (p groupProvider) GetAll(_ context.Context, group Group) (map[string][]byte, error) {
+	configs := make(map[string][]byte)
+	for key, data := range p[group] {
+		configs[key] = []byte(data)
+	}
+	return configs, nil
+}
+
 // forEachMode runs a test in both modes, since they must behave alike.
 func forEachMode(t *testing.T, provider Provider, test func(t *testing.T, client *Client)) {
 	for name, mode := range map[string]Mode{"memory": ModeMemory, "direct": ModeDirect} {
@@ -30,21 +46,19 @@ func forEachMode(t *testing.T, provider Provider, test func(t *testing.T, client
 
 func TestReader(t *testing.T) {
 	ctx := context.Background()
-	provider := LocalProvider{
-		Namespace: map[string]any{
-			"bool":   true,
-			"int":    10,
-			"float":  0.5,
-			"string": "info",
-			"object": limits{MaxItems: 10},
-			"array":  []string{"pix", "card"},
-			"name":   "from namespace",
+	provider := groupProvider{
+		testNamespace: {
+			"bool":   `{"type":"boolean","value":true}`,
+			"int":    `{"type":"integer","value":10}`,
+			"float":  `{"type":"float","value":0.5}`,
+			"string": `{"type":"string","value":"info"}`,
+			"object": `{"type":"object","value":{"max_items":10}}`,
+			"array":  `{"type":"array","value":["pix","card"]}`,
+			"name":   `{"type":"string","value":"from namespace"}`,
 		},
-		Global: map[string]any{"name": "from global"},
-		Scopes: map[string]map[string]any{
-			"payments": {"name": "from payments"},
-			"orders":   {"name": "from orders"},
-		},
+		testGlobal:   {"name": `{"type":"string","value":"from global"}`},
+		testPayments: {"name": `{"type":"string","value":"from payments"}`},
+		testOrders:   {"name": `{"type":"string","value":"from orders"}`},
 	}
 
 	t.Run("Should return the value of the config", func(t *testing.T) {
@@ -100,15 +114,15 @@ func TestReader(t *testing.T) {
 
 func TestReaderGet(t *testing.T) {
 	ctx := context.Background()
-	provider := LocalProvider{Namespace: map[string]any{
-		"bool":   true,
-		"int":    10,
-		"big":    int64(1 << 40),
-		"rate":   0.5,
-		"whole":  3.0,
-		"string": "a<b",
-		"object": limits{MaxItems: 10},
-		"array":  []string{"pix", "card"},
+	provider := groupProvider{testNamespace: {
+		"bool":   `{"type":"boolean","value":true}`,
+		"int":    `{"type":"integer","value":10}`,
+		"big":    `{"type":"integer","value":1099511627776}`,
+		"rate":   `{"type":"float","value":0.5}`,
+		"whole":  `{"type":"float","value":3.0}`,
+		"string": `{"type":"string","value":"a<b"}`,
+		"object": `{"type":"object","value":{"max_items":10}}`,
+		"array":  `{"type":"array","value":["pix","card"]}`,
 	}}
 
 	t.Run("Should return the value with the type of the fallback", func(t *testing.T) {
@@ -168,9 +182,9 @@ func TestReaderLogs(t *testing.T) {
 		}
 	})
 	t.Run("Should log why an object could not be read", func(t *testing.T) {
-		client, logs := newTestClient(t, LocalProvider{Namespace: map[string]any{
-			"bool":  true,
-			"array": []string{"hunter2"},
+		client, logs := newTestClient(t, groupProvider{testNamespace: {
+			"bool":  `{"type":"boolean","value":true}`,
+			"array": `{"type":"array","value":["hunter2"]}`,
 		}}, ModeDirect)
 
 		assert.Equal(t, false, client.GetObject(ctx, "bool", false))

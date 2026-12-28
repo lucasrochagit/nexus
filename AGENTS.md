@@ -26,7 +26,7 @@ gerenciadas por um dashboard em Flutter (Android, desktop e web).
 
 - [x] Definição das bibliotecas (SPEC e DESIGN)
 - [x] Go: validação de uma config, com os exemplos da SPEC §4.1 como testes
-- [x] Go: interface `Provider` e `LocalProvider`
+- [x] Go: interface `Provider` e provider local, no pacote `localprovider`
 - [x] Go: leituras com log e fallback, nos modos `memory` e `direct`
 - [x] Go: `Start`, `Close`, `Ready` e atualização por avisos
 - [x] Go: provider de Redis, no pacote `redisprovider`
