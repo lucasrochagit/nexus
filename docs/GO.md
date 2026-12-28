@@ -1,59 +1,60 @@
-# Como a biblioteca Go funciona
+# How the Go library works
 
-Este guia explica o que acontece por dentro da biblioteca, passo a passo. É para quem vai manter o
-código ou quer entender o que está usando. Para aprender a usar, comece pelo
-[`README.md` da biblioteca](../go/README.md).
+*Leia em português: [`GO.pt-BR.md`](GO.pt-BR.md).*
 
-Não é preciso conhecer concorrência em Go: os conceitos aparecem explicados, com o equivalente em
-Node.js.
+This guide explains what happens inside the library, step by step. It is for those who will maintain the
+code or want to understand what they are using. To learn how to use it, start with the
+[`README.md` of the library](../go/README.md).
 
-## A ideia
+You do not need to know concurrency in Go: the concepts are explained along the way, with the equivalent
+in Node.js.
 
-Ir ao Redis a cada leitura seria lento, e a aplicação pararia junto com ele. Por isso, a biblioteca
-**mantém uma cópia das configs na memória**. As leituras olham só a cópia, e uma parte separada cuida
-de mantê-la igual ao Redis:
+## The idea
+
+Going to Redis on every read would be slow, and the application would stop along with it. So the library
+**keeps a copy of the configs in memory**. Reads look only at the copy, and a separate part takes care of
+keeping it equal to Redis:
 
 ```
-                 copia                          lê
-   ┌───────┐  ───────────►  ┌───────────┐  ◄───────────  ┌───────────┐
-   │ Redis │                │  memória  │                │ aplicação │
-   └───────┘  ───────────►  └───────────┘                └───────────┘
-               "mudou!"
+                 copy                          reads
+   ┌───────┐  ───────────►  ┌───────────┐  ◄───────────  ┌─────────────┐
+   │ Redis │                │  memory   │                │ application │
+   └───────┘  ───────────►  └───────────┘                └─────────────┘
+              "it changed!"
 ```
 
-Isso vale para o modo `memory`, que é o padrão. No modo `direct` não há cópia: cada leitura vai ao
-Redis.
+This is the `memory` mode, the default. In `direct` mode there is no copy: every read goes to Redis.
 
-## Um dia na vida de uma config
+## A day in the life of a config
 
-| Horário | O que acontece | Função |
+| Time | What happens | Function |
 |---|---|---|
-| 10:00:00 | A aplicação sobe, e as configs são copiadas para a memória | `Start` |
-| 10:00:01 | `GetInt("max_items", 10)` lê `50` da memória | `GetInt` |
-| 10:05:00 | Alguém muda `max_items` para `80`, e o Redis avisa | `onChange` |
-| 10:05:00 | A biblioteca copia tudo de novo | `update` |
-| 10:05:01 | `GetInt` lê `80` | `GetInt` |
-| 10:10:00 | O Redis cai. `GetInt` continua lendo `80` | `GetInt` |
-| 10:12:00 | O Redis volta. A conexão é refeita, e a biblioteca copia tudo de novo | `onChange` e `update` |
-| 10:20:00 | A aplicação encerra | `Close` |
+| 10:00:00 | The application starts, and the configs are copied to memory | `Start` |
+| 10:00:01 | `GetInt("max_items", 10)` reads `50` from memory | `GetInt` |
+| 10:05:00 | Someone changes `max_items` to `80`, and Redis notifies it | `onChange` |
+| 10:05:00 | The library copies everything again | `update` |
+| 10:05:01 | `GetInt` reads `80` | `GetInt` |
+| 10:10:00 | Redis goes down. `GetInt` still reads `80` | `GetInt` |
+| 10:12:00 | Redis is back. The connection is restored, and the library copies everything again | `onChange` and `update` |
+| 10:20:00 | The application ends | `Close` |
 
-## Onde fica cada coisa
+## Where everything is
 
-| Arquivo | Responsabilidade |
+| File | Responsibility |
 |---|---|
-| `client.go` | O `Client`, a cópia em memória e a busca de uma config |
-| `options.go` | As opções, a validação delas e os valores padrão |
-| `reader.go` | `GetBool`, `GetInt`... e a decisão de usar o fallback |
-| `sync.go` | Manter a cópia atualizada: `Start`, `Close` e o laço de atualização |
-| `provider.go` | O contrato que um provider precisa cumprir |
-| `internal/config` | Entender o JSON de uma config e conferir se é válido |
-| `internal/fallbacklog` | Registrar os fallbacks sem repetir o mesmo log o tempo todo |
-| `redisprovider` | Buscar as configs no Redis |
-| `localprovider` | Entregar configs escritas no código, para testes |
+| `client.go` | The `Client`, the copy in memory and finding a config |
+| `options.go` | The options, their validation and default values |
+| `reader.go` | `GetBool`, `GetInt`... and the decision to use the fallback |
+| `sync.go` | Keeping the copy up to date: `Start`, `Close` and the update loop |
+| `provider.go` | The contract that a provider must follow |
+| `internal/config` | Parsing the JSON of a config and checking that it is valid |
+| `internal/fallbacklog` | Logging the fallbacks without repeating the same log all the time |
+| `redisprovider` | Getting the configs from Redis |
+| `localprovider` | Delivering configs written in code, for tests |
 
-## A cópia em memória
+## The copy in memory
 
-Fica no campo `configs` do `Client`, que é um map dentro de outro: primeiro o grupo, depois o nome da
+It is in the `configs` field of the `Client`, a map inside another: first the group, then the name of the
 config.
 
 ```
@@ -62,152 +63,153 @@ global       → { maintenance: false }
 payments     → { max_installments: 6 }
 ```
 
-Um **grupo** é um namespace ou um scope. Só entram aqui os grupos que a aplicação pode ler: o namespace
-dela, o `global` e os scopes declarados. É assim que a biblioteca sabe que um scope não foi declarado:
-ele não está no map.
+A **group** is a namespace or a scope. Only the groups that the application can read are here: its
+namespace, `global` and the declared scopes. That is how the library knows that a scope was not declared:
+it is not in the map.
 
-### Por que existe um mutex
+### Why there is a mutex
 
-No Node.js, seu código roda em uma linha de execução só. Em Go, várias partes rodam **ao mesmo tempo**:
-uma requisição pode ler `max_items` no instante em que a biblioteca troca os valores. Ler e escrever em
-um map ao mesmo tempo pode derrubar o programa.
+In Node.js, your code runs in a single thread. In Go, several parts run **at the same time**: a request
+may read `max_items` at the very moment the library replaces the values. Reading and writing a map at the
+same time can crash the program.
 
-O mutex (`mu`) é uma trava que faz um esperar o outro:
+The mutex (`mu`) is a lock that makes one wait for the other:
 
 ```go
-c.mu.Lock()                // ninguém lê enquanto os valores são trocados
+c.mu.Lock()                // nobody reads while the values are replaced
 c.configs[group] = configs
 c.mu.Unlock()
 ```
 
-Ele é um `RWMutex`: várias leituras podem acontecer juntas, e só a troca precisa de exclusividade.
+It is an `RWMutex`: several reads can happen together, and only the replacement needs exclusivity.
 
-O map novo é montado à parte e só então substitui o antigo. Por isso, ninguém lê um grupo pela metade.
+The new map is built apart and only then replaces the old one. So nobody reads half of a group.
 
-## O que acontece em uma leitura
+## What happens in a read
 
-Seguindo `client.GetInt(ctx, "max_items", 10)`:
+Following `client.GetInt(ctx, "max_items", 10)`:
 
-1. **`GetInt`** (`reader.go`) chama o `read`, dizendo que espera um inteiro.
-2. **`read`** pede a config ao `find`.
-3. **`find`** (`client.go`) procura na memória ou, no modo `direct`, no provider.
-4. **Se achou e o tipo combina**, o valor é devolvido.
-5. **Se algo deu errado**, o `read` registra o motivo no log e devolve o fallback, `10`.
+1. **`GetInt`** (`reader.go`) calls `read`, telling that it expects an integer.
+2. **`read`** asks `find` for the config.
+3. **`find`** (`client.go`) looks in memory or, in `direct` mode, in the provider.
+4. **If it is found and the type matches**, the value is returned.
+5. **If anything goes wrong**, `read` logs the reason and returns the fallback, `10`.
 
-O passo 5 está em um lugar só, então todos os métodos se comportam igual. É por isso que uma leitura
-nunca devolve erro.
+Step 5 is in a single place, so all methods behave alike. That is why a read never returns an error.
 
-## Como a cópia se mantém atualizada
+## How the copy is kept up to date
 
-É o trabalho do `sync.go`. São poucas funções:
+This is the job of `sync.go`. It has few functions:
 
-- **`Start`** faz a primeira cópia e liga o `keepUpdated` em segundo plano.
-- **`update`** pede para ser avisado das mudanças e copia todos os grupos. É a única que busca dados.
-- **`keepUpdated`** é um laço que decide *quando* chamar o `update` de novo.
-- **`onChange`** é chamada pelo provider quando algo muda. Só acorda o laço.
-- **`Close`** encerra o laço.
+- **`Start`** makes the first copy and starts `keepUpdated` in the background.
+- **`update`** asks to be notified of changes and copies all groups. It is the only one that fetches data.
+- **`keepUpdated`** is a loop that decides *when* to call `update` again.
+- **`onChange`** is called by the provider when something changes. It only wakes up the loop.
+- **`Close`** ends the loop.
 
-### O laço
+### The loop
 
-É a parte principal. Resumida, ela é isto:
+It is the main part. In short, it is this:
 
 ```go
 for {
 	select {
-	case <-ctx.Done(): // Close foi chamado
+	case <-ctx.Done(): // Close was called
 		return
-	case <-timer: // o tempo acabou
-	case <-c.changed: // o provider avisou uma mudança
+	case <-timer: // time is up
+	case <-c.changed: // the provider notified a change
 	}
 	err = c.update(ctx)
 }
 ```
 
-O `select` deixa o laço **parado**, sem gastar processamento, até chegar um dos três sinais. Em
-JavaScript, seria algo como:
+`select` keeps the loop **stopped**, using no CPU, until one of the three signals arrives. In JavaScript,
+it would be something like:
 
 ```js
 while (true) {
-  const motivo = await Promise.race([fechou, tempoAcabou, mudou]);
-  if (motivo === "fechou") return;
+  const reason = await Promise.race([closed, timeIsUp, changed]);
+  if (reason === "closed") return;
   await update();
 }
 ```
 
-O `timer` depende da última cópia:
+`timer` depends on the last copy:
 
-| A última cópia | O laço espera |
+| The last copy | The loop waits for |
 |---|---|
-| Deu certo, e o `RefreshInterval` está ligado | O intervalo configurado |
-| Deu certo, e o `RefreshInterval` está desligado | Só um aviso, sem limite de tempo |
-| Falhou | 10 segundos, para tentar de novo |
+| Succeeded, and `RefreshInterval` is on | The configured interval |
+| Succeeded, and `RefreshInterval` is off | Only a notification, with no time limit |
+| Failed | 10 seconds, to try again |
 
-### Se a cópia falhar
+### If the copy fails
 
-Os valores antigos **não são apagados**. A cópia nova só substitui a antiga depois de chegar inteira,
-então uma falha não muda nada na memória.
+The old values **are not deleted**. The new copy only replaces the old one after it has fully arrived, so
+a failure changes nothing in memory.
 
-### Se chegarem muitos avisos
+### If many notifications arrive
 
-O canal `changed` guarda no máximo um sinal. Se dez avisos chegarem durante uma cópia, sobra um, e a
-biblioteca faz só mais uma ao terminar. Uma basta, porque o `update` copia tudo.
+The `changed` channel holds at most one signal. If ten notifications arrive during a copy, one is left,
+and the library makes just one more copy when it ends. One is enough, because `update` copies everything.
 
-## Os conceitos de Go usados aqui
+## The Go concepts used here
 
-| Em Go | O que faz | Parecido em Node.js |
+| In Go | What it does | Similar in Node.js |
 |---|---|---|
-| Goroutine (`background.Go`) | Roda algo em paralelo | Chamar uma função `async` sem `await` |
-| Canal (`chan`) | Passa um sinal de uma parte para outra | `EventEmitter` |
-| `select` | Espera o primeiro de vários sinais | `Promise.race` |
-| `context` com `cancel` | Manda parar | `AbortController` |
-| `context` com prazo | Desiste depois de um tempo | `AbortSignal.timeout` |
-| `background.Wait` | Espera terminar | `await` |
-| `Mutex` | Só um por vez mexe em um dado | Não costuma ser preciso |
+| Goroutine (`background.Go`) | Runs something in parallel | Calling an `async` function without `await` |
+| Channel (`chan`) | Passes a signal from one part to another | `EventEmitter` |
+| `select` | Waits for the first of several signals | `Promise.race` |
+| `context` with `cancel` | Tells something to stop | `AbortController` |
+| `context` with a deadline | Gives up after some time | `AbortSignal.timeout` |
+| `background.Wait` | Waits for it to end | `await` |
+| `Mutex` | Only one at a time touches the data | Not usually needed |
 
-Três trechos que costumam causar estranheza:
+Three pieces of code that often look strange:
 
-- **`<-c.changed`** lê um sinal do canal, e espera se não houver nenhum. **`c.changed <- struct{}{}`**
-  envia um. O `struct{}{}` é um valor vazio: só importa que o sinal chegou.
-- **`provider.(Subscriber)`** pergunta se o provider tem o método `Subscribe`. É assim que a biblioteca
-  descobre o que ele sabe fazer.
-- **Um canal `nil` nunca dá sinal.** O laço usa isso para "desligar" o `timer` quando não há o que
-  esperar.
+- **`<-c.changed`** reads a signal from the channel, and waits if there is none.
+  **`c.changed <- struct{}{}`** sends one. `struct{}{}` is an empty value: all that matters is that the
+  signal has arrived.
+- **`provider.(Subscriber)`** asks whether the provider has the `Subscribe` method. That is how the
+  library finds out what it can do.
+- **A `nil` channel never gives a signal.** The loop uses this to "turn off" `timer` when there is nothing
+  to wait for.
 
-## O provider de Redis
+## The Redis provider
 
-Cada grupo é um Hash no Redis, e cada config é um campo dele.
+Each group is a Hash in Redis, and each config is a field of it.
 
-| Método | No Redis |
+| Method | In Redis |
 |---|---|
-| `Get` | `HGET`: uma config |
-| `GetAll` | `HGETALL`: o grupo inteiro |
-| `Subscribe` | `PSUBSCRIBE`: pede para ser avisado |
+| `Get` | `HGET`: one config |
+| `GetAll` | `HGETALL`: the whole group |
+| `Subscribe` | `PSUBSCRIBE`: asks to be notified |
 
-O `Subscribe` escuta dois avisos por grupo:
+`Subscribe` listens to two notifications per group:
 
-1. **O do dashboard**, no canal `:changed`, enviado depois de gravar uma config.
-2. **O do próprio Redis** (keyspace notifications), que percebe também edições manuais. Precisa ser
-   ligado no servidor.
+1. **The one from the dashboard**, in the `:changed` channel, sent after writing a config.
+2. **The one from Redis itself** (keyspace notifications), which also covers manual changes. It has to be
+   turned on in the server.
 
-Uma mudança pode gerar os dois. O pior que acontece é copiar duas vezes, com o mesmo resultado.
+One change can cause both. The worst that happens is copying twice, with the same result.
 
-Quando a conexão cai e volta, o `go-redis` se inscreve de novo sozinho. Essa nova inscrição também conta
-como aviso, então a biblioteca copia tudo e pega o que mudou durante a queda.
+When the connection is lost and restored, `go-redis` subscribes again by itself. This new subscription
+also counts as a notification, so the library copies everything and gets what changed in the meantime.
 
-## Perguntas comuns
+## Common questions
 
-**Mudei um valor direto no Redis, e a aplicação não viu.**
-Editar a config não avisa ninguém. Publique no canal `:changed`, ligue as keyspace notifications ou use
-o `RefreshInterval`.
+**I changed a value directly in Redis, and the application did not see it.**
+Editing the config does not notify anyone. Publish in the `:changed` channel, turn on keyspace
+notifications or use `RefreshInterval`.
 
-**O Redis reiniciou, e tudo virou fallback.**
-Provavelmente ele voltou vazio. Para a biblioteca, é como se as configs tivessem sido apagadas. Ligue a
-persistência do Redis.
+**Redis restarted, and everything became a fallback.**
+It has probably come back empty. For the library, it is as if the configs had been deleted. Turn on the
+persistence of Redis.
 
-**A config existe, mas recebo o fallback.**
-Veja o log: ele diz o motivo. Os mais comuns são o tipo diferente do pedido, o scope não declarado e o
-JSON inválido. No modo `memory`, uma config inválida aparece duas vezes: `invalid config ignored` na
-cópia e `config not found` na leitura.
+**The config exists, but I get the fallback.**
+Look at the log: it tells the reason. The most common ones are a type other than the requested one, a
+scope that was not declared and invalid JSON. In `memory` mode, an invalid config appears twice:
+`invalid config ignored` in the copy and `config not found` in the read.
 
-**Por que o `ctx` é obrigatório se a leitura é da memória?**
-Para que trocar para o modo `direct` seja só mudar uma opção, sem mexer no código que lê.
+**Why is `ctx` required if the read is from memory?**
+So that switching to `direct` mode is just a matter of changing an option, without touching the code that
+reads.

@@ -230,6 +230,7 @@ A provider can also implement `Subscribe`, to notify changes, and `Close`. Witho
 
 ## Learn more
 
-- [How the library works](../docs/GO.md) (in Portuguese): what happens inside, step by step.
-- [Specification](../docs/SPEC.md) (in Portuguese): how the configs are stored in Redis.
-- [Design decisions](../docs/DESIGN.md) (in Portuguese): what was decided, and why.
+- [How the library works](../docs/GO.md): what happens inside, step by step
+  ([em português](../docs/GO.pt-BR.md)).
+- [Specification](../docs/SPEC.md): how the configs are stored in Redis.
+- [Design decisions](../docs/DESIGN.md): what was decided, and why.

@@ -1,45 +1,44 @@
-# Nexus — Decisões de design das bibliotecas
+# Nexus: design decisions of the libraries
 
-> Status: **rascunho (v0)**, atualizado em 2026-12-27.
-> Vale para as bibliotecas em Go e TypeScript. O contrato de armazenamento (chaves, formato JSON,
-> protocolo de escrita) está em [`SPEC.md`](SPEC.md). Este documento registra **o que** foi
-> decidido e **por quê**.
+> Status: **draft (v0)**, updated on 2026-12-28.
+> It applies to the Go and TypeScript libraries. The storage contract (keys, JSON format, write
+> protocol) is in [`SPEC.md`](SPEC.md). This document records **what** was decided and **why**.
 
-## Objetivo
+## Goal
 
-Bibliotecas que entregam remote configs (booleanos, inteiros, floats, strings, objetos e arrays
-JSON) para aplicações de backend, lidas do Redis ou de um provider fornecido por quem usa.
+Libraries that deliver remote configs (booleans, integers, floats, strings, objects and JSON arrays) to
+backend applications, read from Redis or from a provider given by the user.
 
-**Fora do escopo da v1:** escrita de configs (feita pelo dashboard), controle de acesso, segredos,
-herança entre scopes, conceito de ambiente, regras por usuário e uso no navegador.
+**Out of scope for v1:** writing configs (done by the dashboard), access control, secrets, inheritance
+between scopes, the concept of environment, rules per user and use in the browser.
 
-## Visão geral
+## Overview
 
 ```
-          dashboard (futuro)                        aplicação
-                │ grava e avisa (SPEC.md §5)             │ get(chave, fallback)
+          dashboard (future)                        application
+                │ writes and notifies (SPEC.md §5)       │ get(key, fallback)
                 ▼                                        ▼
-   ┌───────────── Redis ─────────────┐          ┌───── biblioteca ──────┐
-   │ nexus:{app}:configs      (Hash) │          │ modos memory e direct │
-   │ nexus:{app}:changed     (canal) │◄─────────│ validação, logs,      │
+   ┌───────────── Redis ─────────────┐          ┌─────── library ───────┐
+   │ nexus:{app}:configs      (Hash) │          │ memory, direct modes  │
+   │ nexus:{app}:changed   (channel) │◄─────────│ validation, logs,     │
    │ nexus:scope:{x}:configs  (Hash) │ provider │ fallbacks             │
-   │ nexus:scope:{x}:changed (canal) │          │                       │
+   │ nexus:scope:{x}:changed (chan.) │          │                       │
    └─────────────────────────────────┘          └───────────────────────┘
 ```
 
-## Exemplo de uso
+## Usage example
 
 ```go
 rc, err := nexus.New(nexus.Options{
     Namespace: "checkout-api",
-    Scopes:    []string{"payments"}, // "global" não precisa ser declarado
+    Scopes:    []string{"payments"}, // "global" does not need to be declared
     Provider:  redisprovider.New(rdb),
 })
 if err != nil {
-    log.Fatal(err) // opções inválidas: erro de programação
+    log.Fatal(err) // invalid options: a programming error
 }
 if err := rc.Start(ctx); err != nil {
-    slog.Warn("remote config indisponível, usando fallbacks", "err", err) // ou Fatal: a aplicação decide
+    slog.Warn("remote configs unavailable, using fallbacks", "err", err) // or Fatal: the application decides
 }
 defer rc.Close()
 
@@ -51,7 +50,7 @@ rc.Scope("payments").GetInt(ctx, "timeout_ms", 3000)
 ```ts
 const rc = new Nexus({
   namespace: "checkout-api",
-  scopes: ["payments"], // "global" não precisa ser declarado
+  scopes: ["payments"], // "global" does not need to be declared
   provider: new RedisProvider({ client: redis }),
 });
 await rc.start({ timeoutMs: 5000 });
@@ -63,123 +62,123 @@ await rc.scope("payments").getInt("timeout_ms", 3000);
 await rc.close();
 ```
 
-## Decisões
+## Decisions
 
-### D1. Dois modos de leitura, com `memory` como padrão
+### D1. Two read modes, with `memory` as the default
 
-O modo é definido na criação e não precisa ser informado.
+The mode is set on creation and is optional.
 
-| | `memory` (padrão) | `direct` |
+| | `memory` (default) | `direct` |
 |---|---|---|
-| Leitura | Da memória | Uma ida ao provider por leitura |
-| Mudança no valor | Recarrega as configs ao ser avisado | Vale na próxima leitura |
-| Redis fora do ar | Usa o último valor conhecido | Log + fallback |
-| `start` | Carrega os grupos e passa a ouvir mudanças | Testa a conexão |
+| Read | From memory | A trip to the provider on every read |
+| Value changed | Loads the configs again when notified | Seen on the next read |
+| Redis is down | Uses the last known value | Log + fallback |
+| `start` | Loads the groups and starts listening for changes | Tests the connection |
 
-**Por quê:** `memory` é rápido e resiste a quedas. `direct` atende quem prefere sempre o valor
-atual e aceita o custo de rede e a dependência do Redis em cada leitura.
+**Why:** `memory` is fast and survives outages. `direct` is for those who always want the current value
+and accept the network cost and the dependency on Redis on every read.
 
-### D2. Mesma assinatura nos dois modos
+### D2. Same signature in both modes
 
-Toda leitura usa `await` em TypeScript e recebe `ctx` em Go, mesmo em `memory`.
+Every read uses `await` in TypeScript and takes a `ctx` in Go, even in `memory`.
 
-**Por quê:** trocar de modo muda só a configuração, não o código que lê.
+**Why:** switching modes changes only the setup, not the code that reads.
 
-### D3. Leitura nunca falha: log + fallback
+### D3. A read never fails: log + fallback
 
-Uma leitura não lança exceção nem retorna `error`. Sempre que não for possível entregar a config,
-a biblioteca registra o motivo em log e devolve o fallback.
+A read does not throw or return an `error`. Whenever the config cannot be delivered, the library logs the
+reason and returns the fallback.
 
-| Situação | Resultado |
+| Situation | Result |
 |---|---|
-| Chave não encontrada | Log + fallback |
-| Tipo diferente do pedido, ou erro ao interpretar o valor | Log + fallback |
-| Scope não declarado | Log + fallback |
-| Leitura antes da primeira carga (`memory`) | Log + fallback |
-| Provider inacessível em `direct` | Log + fallback |
-| Provider inacessível em `memory`, já carregado | Último valor conhecido; log da falha |
+| Key not found | Log + fallback |
+| Type other than the requested one, or error parsing the value | Log + fallback |
+| Scope not declared | Log + fallback |
+| Read before the first load (`memory`) | Log + fallback |
+| Provider unreachable in `direct` | Log + fallback |
+| Provider unreachable in `memory`, already loaded | Last known value; the failure is logged |
 
-O fallback é informado em cada chamada. Usar fallbacks diferentes para a mesma chave é
-responsabilidade da aplicação.
+The fallback is given on each call. Using different fallbacks for the same key is up to the application.
 
-### D4. Bibliotecas somente leitura
+### D4. Read-only libraries
 
-Só o dashboard grava. O formato no Redis é um contrato entre sistemas, documentado na `SPEC.md`.
+Only the dashboard writes. The format in Redis is a contract between systems, documented in `SPEC.md`.
 
-**Por quê:** aplicações consumidoras não devem conseguir alterar configs de produção.
+**Why:** applications that consume configs must not be able to change them in production.
 
-### D5. Namespace, scope global e scopes declarados
+### D5. Namespace, global scope and declared scopes
 
-| A aplicação acessa | A aplicação não acessa |
+| The application can read | The application cannot read |
 |---|---|
-| As configs do próprio namespace | As do namespace de outra aplicação |
-| As do scope global, sem declarar | As de scopes não declarados |
-| As dos scopes declarados na criação | |
+| The configs of its own namespace | Those of another application's namespace |
+| Those of the global scope, without declaring it | Those of scopes that were not declared |
+| Those of the scopes declared on creation | |
 
-- O namespace é obrigatório.
-- O scope global tem um atalho: `rc.Global()` em Go, `rc.global` em TypeScript.
-- **Sem herança**: um scope não sobrescreve outro, e o código mostra de onde vem cada valor.
-- A declaração dos scopes vale nos dois modos, para que trocar de modo não mude o comportamento.
-- Namespaces e scopes têm chaves diferentes no Redis; declarar o nome de outra aplicação em
-  `scopes` não dá acesso às configs dela.
-- É organização, não segurança (`SPEC.md` §6.3).
+- The namespace is required.
+- The global scope has a shortcut: `rc.Global()` in Go, `rc.global` in TypeScript.
+- **No inheritance**: a scope does not override another, and the code shows where each value comes from.
+- Scopes must be declared in both modes, so that switching modes does not change the behavior.
+- Namespaces and scopes have different keys in Redis; declaring the name of another application in
+  `scopes` does not give access to its configs.
+- This is organization, not security (`SPEC.md` §6.3).
 
-### D6. Um Hash por grupo, com prefixo sempre presente
+### D6. One Hash per group, with a prefix that is always present
 
-O nome do prefixo é configurável (padrão `nexus`), mas ele não pode ser desligado.
+The name of the prefix can be changed (default `nexus`), but it cannot be turned off.
 
-**Por quê:** `HGETALL` carrega o grupo inteiro de forma atômica; uma chave por config exigiria
-`SCAN`. O prefixo evita colisões e, com Hash, aparece só no nome do grupo.
+**Why:** `HGETALL` loads the whole group atomically; one key per config would require `SCAN`. The prefix
+avoids collisions and, with a Hash, appears only in the name of the group.
 
-### D7. Atualização no modo `memory`
+### D7. Updates in `memory` mode
 
-| Provider tem `subscribe` | Recarga periódica | Resultado |
+| Provider has `subscribe` | Periodic refresh | Result |
 |---|---|---|
-| Sim | Desligada | Atualiza ao receber o aviso e ao reconectar (padrão com Redis) |
-| Sim | Ligada | O mesmo, com a recarga como garantia extra |
-| Não | Ligada | Atualiza a cada intervalo |
-| Não | Desligada | Carrega só no `start`; registra um log de alerta |
+| Yes | Off | Updates when notified and when reconnecting (default with Redis) |
+| Yes | On | The same, with the refresh as an extra guarantee |
+| No | On | Updates at each interval |
+| No | Off | Loads only in `start`; logs a warning |
 
-- A recarga periódica vem **desligada**, para não forçar consultas que a aplicação não quer. Liga
-  ao informar `RefreshInterval` (Go) ou `refreshIntervalMs` (TypeScript).
-- Um aviso recarrega **todos** os grupos da aplicação, não só o que mudou. São poucos por aplicação, e
-  assim a biblioteca não precisa controlar quais estão pendentes.
-- Avisos que chegam durante uma recarga viram **uma única recarga** a mais, feita ao terminar.
-- Cada grupo é trocado inteiro: uma leitura nunca vê um grupo pela metade.
-- **Sem contador de versão.** O design anterior usava uma chave `:version` para decidir se devia
-  recarregar; os avisos cumprem esse papel, e a escrita fica mais simples.
+- The periodic refresh is **off** by default, to avoid queries that the application does not want. It is
+  turned on by setting `RefreshInterval` (Go) or `refreshIntervalMs` (TypeScript).
+- A notification loads **all** groups of the application again, not only the one that changed. There are
+  few per application, and this way the library does not have to track which ones are pending.
+- Notifications that arrive during a load become **a single** extra load, made when it ends.
+- Each group is replaced as a whole: a read never sees half of a group.
+- **No version counter.** The previous design used a `:version` key to decide whether to load again.
+  Notifications play this role, and writing becomes simpler.
 
-### D8. Falhas de carga
+### D8. Load failures
 
-Os últimos valores válidos são sempre mantidos.
+The last valid values are always kept.
 
-A biblioteca registra o erro em log e tenta de novo a cada 10 segundos, mesmo com a recarga
-periódica desligada. Vale para qualquer erro, inclusive uma senha errada.
+The library logs the error and tries again every 10 seconds, even with the periodic refresh off. This
+applies to any error, including a wrong password.
 
-**Por quê:** separar falhas temporárias de permanentes obrigaria quem cria um provider a classificar
-cada erro. Uma tentativa a cada 10 segundos não pesa, e a aplicação se recupera sozinha quando o problema é
-corrigido.
+**Why:** telling temporary failures from permanent ones would force whoever creates a provider to
+classify each error. One attempt every 10 seconds is cheap, and the application recovers by itself when
+the problem is fixed.
 
-Config inválida e grupo inexistente não são falhas de carga (`SPEC.md` §7).
+An invalid config and a group that does not exist are not load failures (`SPEC.md` §7).
 
-### D9. Inicialização em duas etapas
+### D9. Two-step startup
 
-- A criação só valida as opções, sem acessar a rede.
-- `start` se inscreve nos avisos e faz a primeira carga. Se uma das duas falhar, informa o erro, e a aplicação decide se para ou segue
-  com os fallbacks. Se seguir, a biblioteca continua tentando em segundo plano, conforme D8.
-- `close` encerra a sincronização e fecha só o que a biblioteca abriu.
-- `Ready()` (Go) ou `ready` (TypeScript) indica se o `start` já foi concluído com sucesso, na
-  chamada inicial ou em uma nova tentativa. Serve para o health check da aplicação. Depois de
-  verdadeiro, não volta a falso se o Redis cair.
+- Creation only validates the options, without accessing the network.
+- `start` subscribes to the notifications and makes the first load. If either fails, it returns the
+  error, and the application decides whether to stop or to go on with the fallbacks. If it goes on, the
+  library keeps trying in the background, as in D8.
+- `close` stops the updates and closes only what the library has opened.
+- `Ready()` (Go) or `ready` (TypeScript) tells whether the first load has succeeded, in `start` or in a
+  later attempt. It is meant for the health check of the application. Once true, it does not go back to
+  false if Redis goes down.
 
-### D10. Contrato do provider
+### D10. Provider contract
 
-| Método | Obrigatório | Para que serve |
+| Method | Required | Purpose |
 |---|---|---|
-| `get(group, key)` | Sim | Buscar uma config (`direct`) |
-| `getAll(group)` | Sim | Carregar um grupo (`memory`) |
-| `subscribe(groups, onChange)` | Não | Avisar que alguma config mudou |
-| `close()` | Não | Encerrar o que o provider abriu |
+| `get(group, key)` | Yes | Get one config (`direct`) |
+| `getAll(group)` | Yes | Load a group (`memory`) |
+| `subscribe(groups, onChange)` | No | Notify that some config has changed |
+| `close()` | No | Close what the provider has opened |
 
 ```go
 type Provider interface {
@@ -187,7 +186,7 @@ type Provider interface {
     GetAll(ctx context.Context, group Group) (map[string][]byte, error)
 }
 
-// Opcionais, detectadas pela biblioteca.
+// Optional, detected by the library.
 type Subscriber interface {
     Subscribe(ctx context.Context, groups []Group, onChange func()) error
 }
@@ -205,37 +204,38 @@ interface Provider {
 }
 ```
 
-`kind` separa o namespace de uma aplicação de um scope. Os dois podem ter o mesmo nome e guardar
-configs diferentes, então o nome sozinho não basta.
+`kind` tells the namespace of an application from a scope. Both can have the same name and hold different
+configs, so the name alone is not enough.
 
-Regras para quem cria um provider:
+Rules for whoever creates a provider:
 
-1. **Diferenciar "não existe" de "falhou".** Senão, uma queda pareceria remoção de configs.
-2. **Só transportar.** Devolve o JSON da config (`SPEC.md` §4) como texto; a biblioteca valida,
-   registra os logs e aplica o fallback.
-3. **Avisar só que algo mudou.** A biblioteca busca os valores. Avisos repetidos ou fora de ordem não
-   causam problema.
-4. **Avisar ao reconectar**, porque avisos podem ter se perdido.
+1. **Tell "does not exist" from "failed".** Otherwise, an outage would look like the removal of configs.
+2. **Only transport.** It returns the JSON of the config (`SPEC.md` §4) as text; the library validates
+   it, writes the logs and applies the fallback.
+3. **Notify only that something has changed.** The library fetches the values. Repeated or out-of-order
+   notifications cause no problem.
+4. **Notify when reconnecting**, because notifications may have been missed.
 
-`subscribe` começa a escutar e retorna; a escuta dura até o `close`. Em Go, o `ctx` limita só a
-inscrição.
+`subscribe` starts listening and returns; it listens until `close`. In Go, `ctx` limits only the
+subscription.
 
-### D11. Provider de Redis
+### D11. Redis provider
 
-- Aceita um **client pronto** ou uma **URL**. Quem cria a conexão a fecha.
-- Escuta o canal `:changed` e as keyspace notifications (`SPEC.md` §6.1). As duas podem avisar da
-  mesma alteração, e o pior caso é recarregar duas vezes, com o mesmo resultado. Não há opção para escolher uma
-  delas, porque escolher keyspace com o recurso desligado no servidor deixaria a aplicação sem
-  atualizações.
-- Em Go, usa `go-redis` e fica no pacote `redisprovider`, no mesmo módulo do núcleo. A biblioteca
-  tem um só `go.mod` e uma só versão. O núcleo não importa o `go-redis`: quem não usa o provider de
-  Redis não o leva para o binário, embora ele apareça entre as dependências do módulo.
-- Em TypeScript, usa `node-redis`. `ioredis` pode entrar depois como outro provider. A inscrição
-  exige uma conexão dedicada, que o provider abre e fecha.
+- It accepts an **existing client** or a **URL**. Whoever creates the connection closes it.
+- It listens to the `:changed` channel and to keyspace notifications (`SPEC.md` §6.1). Both may notify
+  the same change, and the worst case is loading twice, with the same result. There is no option to
+  choose one of them, because choosing keyspace notifications while they are off in the server would
+  leave the application without updates.
+- In Go, it uses `go-redis` and lives in the `redisprovider` package, in the same module as the core. The
+  library has a single `go.mod` and a single version. The core does not import `go-redis`: it is not
+  included in the binary of those who do not use the Redis provider, although it appears among the
+  dependencies of the module.
+- In TypeScript, it uses `node-redis`. `ioredis` may come later as another provider. The subscription
+  needs a dedicated connection, which the provider opens and closes.
 
-### D12. `LocalProvider`
+### D12. Local provider
 
-Entrega valores definidos no código, para testar uma aplicação sem Redis:
+Delivers values defined in code, to test an application without Redis:
 
 ```go
 localprovider.Provider{
@@ -253,73 +253,73 @@ new LocalProvider({
 });
 ```
 
-O tipo da config vem do valor. Em Go, `500` é `integer` e `500.0` é `float`.
+The type of the config comes from the value. In Go, `500` is an `integer` and `500.0` is a `float`.
 
-### D13. Leitura por tipo
+### D13. Reads by type
 
-`getBool`, `getInt`, `getFloat`, `getString` e `getObject`.
+`getBool`, `getInt`, `getFloat`, `getString` and `getObject`.
 
-- `getInt` só aceita `integer`. `getFloat` aceita `float` e `integer`.
-- `getObject` aceita `object` e `array`.
-- Em Go, `GetObject` é um método genérico, o que exige Go 1.27 ou mais novo:
-  `client.GetObject(ctx, "limits", Limits{})`. O JSON é decodificado a cada chamada, para que alterar
-  o resultado não afete a memória.
-- Go tem também um `Get` genérico, que converte qualquer config para o tipo do fallback. Não confere
-  o tipo da config, só se o valor cabe. Usá-lo é escolha da aplicação, e os cuidados estão no
-  [`README.md` da biblioteca](../go/README.md). TypeScript não tem um equivalente, porque os tipos não
-  existem em runtime.
-- Em TypeScript, os objetos são **congelados** na carga, pelo mesmo motivo.
-- Não há validador na v1: cadastrar o objeto no formato certo é responsabilidade de quem usa.
-- Inteiros acima de 2^53−1 não funcionam em TypeScript (`SPEC.md` §4.2).
+- `getInt` only accepts `integer`. `getFloat` accepts `float` and `integer`.
+- `getObject` accepts `object` and `array`.
+- In Go, `GetObject` is a generic method, which requires Go 1.27 or later:
+  `client.GetObject(ctx, "limits", Limits{})`. The JSON is decoded on every call, so that changing the
+  result does not affect the memory.
+- Go also has a generic `Get`, which converts any config to the type of the fallback. It does not check
+  the type of the config, only whether the value fits. Using it is up to the application, and the
+  precautions are in the [`README.md` of the library](../go/README.md). TypeScript has no equivalent,
+  because types do not exist at runtime.
+- In TypeScript, objects are **frozen** when loaded, for the same reason.
+- There is no validator in v1: registering the object in the right format is up to whoever uses it.
+- Integers beyond 2^53−1 do not work in TypeScript (`SPEC.md` §4.2).
 
-### D14. Tempo limite no modo `direct`
+### D14. Timeout in `direct` mode
 
-`ReadTimeout` (Go) ou `readTimeoutMs` (TypeScript) limita quanto uma leitura espera pelo provider.
-O padrão é 500 ms. Se o tempo acabar: log + fallback.
+`ReadTimeout` (Go) or `readTimeoutMs` (TypeScript) limits how long a read waits for the provider. The
+default is 500 ms. If the time runs out: log + fallback.
 
 ### D15. Logs
 
-- Um log repetido da mesma chave e motivo sai no máximo uma vez por intervalo, com o total de
-  repetições. O padrão é 1 minuto. Para registrar todos, use `LogAllFallbacks: true` em Go e
-  `logAllFallbacks: true` em TypeScript.
-- A opção é `FallbackLogInterval: time.Minute` em Go e `fallbackLogIntervalMs: 60_000` em
+- A repeated log of the same key and reason is written at most once per interval, with the number of
+  repetitions. The default is 1 minute. To log all of them, use `LogAllFallbacks: true` in Go and
+  `logAllFallbacks: true` in TypeScript.
+- The option is `FallbackLogInterval: time.Minute` in Go and `fallbackLogIntervalMs: 60_000` in
   TypeScript.
-- Em Go, o logger é um `*slog.Logger`; se omitido, `slog.Default()`.
+- In Go, the logger is a `*slog.Logger`; if omitted, `slog.Default()`.
 
-**Por quê:** uma chave ausente em uma rota movimentada geraria centenas de logs por segundo.
+**Why:** a missing key in a busy route would generate hundreds of logs per second.
 
-### D16. Organização da biblioteca em Go
+### D16. Organization of the Go library
 
-- Na raiz de `go/` fica só o que quem usa a biblioteca enxerga como `nexus`.
-- O que é interno fica em `internal/`, um pacote por assunto, e pode mudar sem quebrar ninguém.
-- Cada provider tem o próprio pacote: `localprovider` e `redisprovider`.
+- The root of `go/` has only what users of the library see as `nexus`.
+- What is internal lives in `internal/`, one package per subject, and can change without breaking anyone.
+- Each provider has its own package: `localprovider` and `redisprovider`.
 
-**Por quê:** é a organização mais comum em bibliotecas Go. A pasta define o import, então a raiz é a
-API pública.
+**Why:** it is the most common organization among Go libraries. The directory defines the import, so the
+root is the public API.
 
-### D17. Organização em monorepo
+### D17. Monorepo
 
-SPEC, casos de teste, bibliotecas e dashboard ficam no repositório `nexus`.
+Specification, test cases, libraries and dashboard live in the `nexus` repository.
 
-**Por quê:** uma mudança no contrato e nas bibliotecas entra no mesmo PR. Repositórios separados
-só compensariam com equipes separadas.
+**Why:** a change in the contract and in the libraries goes in the same PR. Separate repositories would
+only pay off with separate teams.
 
-## Implementação futura
+## Future work
 
-- **`onChange` (Go e TypeScript):** avisar a aplicação quando uma config muda, para valores lidos
-  uma única vez (nível de log, tamanho de pool). Só no modo `memory`. Em Go, a função rodaria em
-  outra goroutine e precisaria ser segura para uso concorrente.
-- **Validador no `getObject` (TypeScript):** terceiro parâmetro opcional, compatível com a
-  interface Standard Schema.
-- **Regras por usuário**, cidade ou porcentagem.
-- **Métricas (`OnEvent`):** hook chamado a cada carga, falha e fallback, para ligar a biblioteca em
-  Prometheus ou OpenTelemetry.
-- **`Lookup`:** leitura de uma config com seus metadados, como `last_modified_at`.
-- **Provider de arquivo** para desenvolvimento local.
-- **Keyspace notifications em Redis Cluster.**
+- **`onChange` (Go and TypeScript):** notify the application when a config changes, for values that are
+  read only once (log level, pool size). Only in `memory` mode. In Go, the function would run in another
+  goroutine and would have to be safe for concurrent use.
+- **Validator in `getObject` (TypeScript):** optional third parameter, compatible with the Standard
+  Schema interface.
+- **Rules per user**, city or percentage.
+- **Metrics (`OnEvent`):** hook called on every load, failure and fallback, to connect the library to
+  Prometheus or OpenTelemetry.
+- **`Lookup`:** read a config with its metadata, such as `last_modified_at`.
+- **File provider** for local development.
+- **Keyspace notifications in Redis Cluster.**
 
-Todos podem ser adicionados sem quebrar a API.
+All of them can be added without breaking the API.
 
-## Questões em aberto
+## Open questions
 
-Nenhuma no momento.
+None at the moment.

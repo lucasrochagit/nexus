@@ -21,7 +21,8 @@ backends.
 - [`docs/SPEC.md`](docs/SPEC.md) — storage format and write protocol (the contract any writer must follow).
 - [`docs/DESIGN.md`](docs/DESIGN.md) — design decisions and their rationale.
 - [`go/README.md`](go/README.md) — how to use the Go library.
-- [`docs/GO.md`](docs/GO.md) — how the Go library works inside, step by step.
+- [`docs/GO.md`](docs/GO.md) — how the Go library works inside, step by step
+  ([em português](docs/GO.pt-BR.md)).
 - [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) — commits, branches, versioning and tests.
 
 ## Best practices for creating remote configs
@@ -47,4 +48,4 @@ These are recommendations for whoever registers remote configs. The library does
   larger numbers are silently rounded. Store large IDs as `string`
   (see [`docs/SPEC.md`](docs/SPEC.md) §4.2).
 - **Remove configs that are no longer read.** Once no application reads a config, delete it, so
-  that the panel only shows what is still in use.
+  that the dashboard only shows what is still in use.
