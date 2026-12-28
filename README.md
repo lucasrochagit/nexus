@@ -20,6 +20,8 @@ backends.
 
 - [`docs/SPEC.md`](docs/SPEC.md) — storage format and write protocol (the contract any writer must follow).
 - [`docs/DESIGN.md`](docs/DESIGN.md) — design decisions and their rationale.
+- [`go/README.md`](go/README.md) — how to use the Go library.
+- [`docs/GO.md`](docs/GO.md) — how the Go library works inside, step by step.
 - [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) — commits, branches, versioning and tests.
 
 ## Best practices for creating remote configs

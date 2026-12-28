@@ -8,6 +8,7 @@ gerenciadas por um dashboard em Flutter (Android, desktop e web).
 1. [`docs/SPEC.md`](docs/SPEC.md): formato no Redis e protocolo de escrita.
 2. [`docs/DESIGN.md`](docs/DESIGN.md): comportamento das bibliotecas e o motivo de cada decisão.
 3. [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md): commits, branches, versões e testes.
+4. [`docs/GO.md`](docs/GO.md): como a biblioteca Go funciona por dentro.
 
 ## Regras
 
@@ -20,6 +21,7 @@ gerenciadas por um dashboard em Flutter (Android, desktop e web).
 - Não faça commit, push ou merge sem autorização do autor.
 - Documentação em `docs/` e neste arquivo em português; README, código, comentários e commits em
   inglês.
+- Se mudar como a biblioteca Go funciona por dentro, atualize o `docs/GO.md` no mesmo PR.
 - Atualize o "Estado atual" abaixo no mesmo PR que concluir um item.
 
 ## Estado atual
