@@ -259,9 +259,13 @@ O tipo da config vem do valor. Em Go, `500` é `integer` e `500.0` é `float`.
 
 - `getInt` só aceita `integer`. `getFloat` aceita `float` e `integer`.
 - `getObject` aceita `object` e `array`.
-- Em Go, `GetObject` é uma função genérica do pacote, porque métodos não podem ter parâmetros de
-  tipo: `nexus.GetObject(ctx, rc, "limits", Limits{})`. O JSON é decodificado a cada chamada, para
-  que alterar o resultado não afete a memória.
+- Em Go, `GetObject` é um método genérico, o que exige Go 1.27 ou mais novo:
+  `client.GetObject(ctx, "limits", Limits{})`. O JSON é decodificado a cada chamada, para que alterar
+  o resultado não afete a memória.
+- Go tem também um `Get` genérico, que converte qualquer config para o tipo do fallback. Não confere
+  o tipo da config, só se o valor cabe. Usá-lo é escolha da aplicação, e os cuidados estão no
+  [`README.md` da biblioteca](../go/README.md). TypeScript não tem um equivalente, porque os tipos não
+  existem em runtime.
 - Em TypeScript, os objetos são **congelados** na carga, pelo mesmo motivo.
 - Não há validador na v1: cadastrar o objeto no formato certo é responsabilidade de quem usa.
 - Inteiros acima de 2^53−1 não funcionam em TypeScript (`SPEC.md` §4.2).
@@ -274,7 +278,8 @@ O padrão é 500 ms. Se o tempo acabar: log + fallback.
 ### D15. Logs
 
 - Um log repetido da mesma chave e motivo sai no máximo uma vez por intervalo, com o total de
-  repetições. O padrão é 1 minuto; `0` registra todos.
+  repetições. O padrão é 1 minuto. Para registrar todos, use `LogAllFallbacks: true` em Go e
+  `logAllFallbacks: true` em TypeScript.
 - A opção é `FallbackLogInterval: time.Minute` em Go e `fallbackLogIntervalMs: 60_000` em
   TypeScript.
 - Em Go, o logger é um `*slog.Logger`; se omitido, `slog.Default()`.
