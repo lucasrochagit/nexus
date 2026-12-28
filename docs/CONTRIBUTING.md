@@ -1,43 +1,49 @@
-# Como contribuir
+# Contributing
 
-## Antes de começar
+## Before you start
 
-- [`SPEC.md`](SPEC.md): formato no Redis. É o contrato entre as bibliotecas e o dashboard.
-- [`DESIGN.md`](DESIGN.md): comportamento das bibliotecas e o motivo de cada decisão.
+- [`SPEC.md`](SPEC.md): format in Redis. It is the contract between the libraries and the dashboard.
+- [`DESIGN.md`](DESIGN.md): behavior of the libraries and the reason for each decision.
 
-Uma mudança no formato ou no comportamento atualiza a `SPEC.md` ou o `DESIGN.md` **no mesmo PR**.
+A change in the format or in the behavior updates `SPEC.md` or `DESIGN.md` **in the same PR**.
+
+## Language
+
+Code, comments, commits and documentation are written in English. The only exception is
+[`GO.pt-BR.md`](GO.pt-BR.md), the Portuguese version of [`GO.md`](GO.md): a change in one of them updates
+the other.
 
 ## Commits
 
-Os commits seguem o [Conventional Commits](https://www.conventionalcommits.org/), em inglês, com o
-verbo no imperativo e sem ponto final:
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/), with the verb in the
+imperative and no period at the end:
 
 ```
-<tipo>(<escopo>): <descrição>
+<type>(<scope>): <description>
 ```
 
-| Tipo | Quando usar |
+| Type | When to use |
 |---|---|
-| `feat` | Funcionalidade nova |
-| `fix` | Correção de um erro |
-| `docs` | Só documentação |
-| `test` | Só testes |
-| `refactor` | Mudança de código que não altera o comportamento |
-| `perf` | Melhoria de desempenho |
-| `build`, `ci` | Dependências, build ou integração contínua |
-| `chore` | Manutenção que não se encaixa nos demais |
+| `feat` | New feature |
+| `fix` | Bug fix |
+| `docs` | Documentation only |
+| `test` | Tests only |
+| `refactor` | Code change that does not alter the behavior |
+| `perf` | Performance improvement |
+| `build`, `ci` | Dependencies, build or continuous integration |
+| `chore` | Maintenance that does not fit the others |
 
-| Escopo | Parte do projeto |
+| Scope | Part of the project |
 |---|---|
-| `go` | Biblioteca Go |
-| `ts` | Biblioteca TypeScript |
-| `dashboard` | Dashboard em Flutter |
-| (sem escopo) | Algo comum ao repositório, como a documentação |
+| `go` | Go library |
+| `ts` | TypeScript library |
+| `dashboard` | Flutter dashboard |
+| (no scope) | Something common to the repository, such as the documentation |
 
-Uma mudança que quebra a compatibilidade leva `!` antes dos dois-pontos e um rodapé
-`BREAKING CHANGE:` explicando o que muda para quem usa.
+A breaking change has a `!` before the colon and a `BREAKING CHANGE:` footer explaining what changes for
+users.
 
-Exemplos:
+Examples:
 
 ```
 feat(go): add local provider
@@ -46,37 +52,48 @@ docs: clarify integer limit in the spec
 feat(go)!: rename provider interface
 ```
 
-Cada commit trata de um assunto só.
+Each commit deals with a single subject.
 
 ## Branches
 
-O nome segue `<tipo>/<descrição-curta>`, em inglês: `feat/go-core`, `fix/ts-reconnect`,
-`docs/spec-examples`. A branch trata só do que o nome diz e chega à `main` por PR.
+Names follow `<type>/<short-description>`: `feat/go-core`, `fix/ts-reconnect`, `docs/spec-examples`. A
+branch deals only with what its name says and reaches `main` through a PR.
 
-## Versões
+## Versions
 
-Cada parte tem sua própria versão, conforme o [SemVer](https://semver.org/lang/pt-BR/). O tipo do
-commit indica o que muda:
+Each part has its own version, following [SemVer](https://semver.org/). The type of the commit tells what
+changes:
 
-| Commit | A partir da 1.0.0 | Antes da 1.0.0 |
+| Commit | From 1.0.0 on | Before 1.0.0 |
 |---|---|---|
 | `fix`, `perf` | 1.0.0 → 1.0.1 | 0.1.0 → 0.1.1 |
 | `feat` | 1.0.0 → 1.1.0 | 0.1.0 → 0.2.0 |
-| Com `!` | 1.0.0 → 2.0.0 | 0.1.0 → 0.2.0 |
-| Demais | Não muda | Não muda |
+| With `!` | 1.0.0 → 2.0.0 | 0.1.0 → 0.2.0 |
+| Others | No change | No change |
 
-As tags levam o nome da parte: `go/v0.1.0`, `ts/v0.1.0`, `dashboard/v0.1.0`. No caso do Go, o
-prefixo é obrigatório, porque o módulo fica na subpasta `go/`.
+Tags have the name of the part: `go/v0.1.0`, `ts/v0.1.0`, `dashboard/v0.1.0`. For Go, the prefix is
+required, because the module is in the `go/` subdirectory.
 
-As bibliotecas ficam em `0.x` até o dashboard existir e o contrato da `SPEC.md` ser validado de
-ponta a ponta.
+The libraries stay in `0.x` until the dashboard exists and the contract in `SPEC.md` is validated end to
+end.
 
-## Testes
+## Code style
 
-Código novo vem com testes. Os exemplos de validação da `SPEC.md` (§4.1) são casos de teste
-obrigatórios nas duas bibliotecas.
+- Prefer the simplest solution. Only add complexity if it solves a real problem.
+- In Go, join strings with `fmt.Sprintf`, not with the `+` operator.
 
-Biblioteca Go:
+## Comments in the code
+
+Comments explain only the code itself and stand on their own. They do not mention files in `docs/`: if a
+rule is needed to understand the code, it is explained right there.
+
+## Tests
+
+New code comes with tests. The validation cases in
+[`testdata/configs.json`](../testdata/configs.json) are mandatory in both libraries; the `valid_in` field
+tells in which of them the config is valid.
+
+Go library:
 
 ```
 cd go
@@ -84,4 +101,28 @@ go vet ./...
 go test -race ./...
 ```
 
-Os comandos da biblioteca TypeScript e do dashboard entram aqui quando eles forem criados.
+The tests of `redisprovider` need a Redis and are skipped without it. Use one just for tests, because they
+write keys with the `nexus-test` prefix and kill connections:
+
+```
+docker run --rm -p 6379:6379 redis redis-server --notify-keyspace-events Kgh
+```
+
+The address goes in the `NEXUS_TEST_REDIS_URL` environment variable (for example,
+`redis://localhost:6379`).
+
+Go tests use `assert` from [testify](https://github.com/stretchr/testify). Each tested function has a
+`Test` function, with one subtest per behavior, described by `Should ...`:
+
+```go
+func TestValidName(t *testing.T) {
+	t.Run("Should return true if name is valid", func(t *testing.T) {
+		assert.True(t, ValidName("checkout-api"))
+	})
+	t.Run("Should return false if name is invalid", func(t *testing.T) {
+		assert.False(t, ValidName("a:b"))
+	})
+}
+```
+
+The commands of the TypeScript library and of the dashboard will be added here when they are created.

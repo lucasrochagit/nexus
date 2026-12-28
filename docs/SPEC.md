@@ -1,51 +1,50 @@
-# Nexus — Especificação do formato de armazenamento
+# Nexus: storage format specification
 
-> Status: **rascunho (v0)**, atualizado em 2026-12-27. Este documento é o contrato entre quem
-> **lê** as remote configs (as bibliotecas em Go e TypeScript) e quem **grava** (o dashboard, a
-> ser construído). Qualquer sistema que grave configs no Redis precisa seguir esta
-> especificação; caso contrário, as aplicações podem não perceber a mudança ou descartar a
-> config como inválida.
+> Status: **draft (v0)**, updated on 2026-12-28. This document is the contract between those who
+> **read** the remote configs (the Go and TypeScript libraries) and those who **write** them (the
+> dashboard, to be built). Any system that writes configs to Redis must follow this specification.
+> Otherwise, applications may not notice a change, or may discard the config as invalid.
 
-As palavras **DEVE**, **NÃO DEVE**, **DEVERIA** e **PODE** seguem o sentido da RFC 2119.
+The words **MUST**, **MUST NOT**, **SHOULD** and **MAY** are used as defined in RFC 2119.
 
-## 1. Conceitos
+## 1. Concepts
 
-| Termo | Significado |
+| Term | Meaning |
 |---|---|
-| **config** | Um valor remoto identificado por uma chave (ex.: `new_checkout_flow`). |
-| **namespace** | As configs próprias de uma aplicação (ex.: `checkout-api`). |
-| **scope** | Um conjunto de configs compartilhadas por assunto (ex.: `payments`). |
-| **scope global** | O scope de nome `global`, com configs comuns a todas as aplicações. |
-| **grupo** | Um namespace ou um scope. É a unidade de armazenamento e de aviso de mudança. |
-| **prefix** | Prefixo de todas as chaves do Nexus. Padrão: `nexus`. |
+| **config** | A remote value identified by a key (e.g. `new_checkout_flow`). |
+| **namespace** | The configs that belong to one application (e.g. `checkout-api`). |
+| **scope** | A set of configs shared by subject (e.g. `payments`). |
+| **global scope** | The scope named `global`, with configs common to all applications. |
+| **group** | A namespace or a scope. It is the unit of storage and of change notification. |
+| **prefix** | Prefix of all Nexus keys. Default: `nexus`. |
 
-Um namespace e um scope PODEM ter o mesmo nome: são grupos diferentes, com chaves diferentes.
+A namespace and a scope MAY have the same name: they are different groups, with different keys.
 
-Cada ambiente (staging, produção…) usa uma **instância Redis própria**. O formato não tem
-conceito de ambiente.
+Each environment (staging, production…) uses its **own Redis instance**. The format has no concept of
+environment.
 
-## 2. Regras de nomes
+## 2. Naming rules
 
-- Nomes de **namespace**, **scope** e **config** DEVEM casar com `^[a-z0-9_-]+$`.
-- Em particular, `:`, `{` e `}` são proibidos, pois fazem parte da estrutura das chaves.
-- O **prefix** DEVE casar com `^[a-z0-9_-]+$`. Ele está sempre presente, e quem lê e quem grava
-  DEVEM usar o mesmo.
+- Names of **namespaces**, **scopes** and **configs** MUST match `^[a-z0-9_-]+$`.
+- In particular, `:`, `{` and `}` are forbidden, because they are part of the structure of the keys.
+- The **prefix** MUST match `^[a-z0-9_-]+$`. It is always present, and readers and writers MUST use the
+  same one.
 
-## 3. Chaves no Redis
+## 3. Redis keys
 
-As chaves `{` `}` são **literais**: são *hash tags* do Redis Cluster e mantêm os nomes de um
-mesmo grupo no mesmo slot (em Redis standalone elas não têm efeito).
+The braces `{` `}` are **literal**: they are Redis Cluster *hash tags* and keep the names of a group in
+the same slot (they have no effect in standalone Redis).
 
-| Nome | Tipo Redis | Conteúdo |
+| Name | Redis type | Contents |
 |---|---|---|
-| `<prefix>:{<namespace>}:configs` | Hash | configs de uma aplicação |
-| `<prefix>:{<namespace>}:changed` | Canal Pub/Sub | aviso de mudança no namespace |
-| `<prefix>:scope:{<scope>}:configs` | Hash | configs de um scope |
-| `<prefix>:scope:{<scope>}:changed` | Canal Pub/Sub | aviso de mudança no scope |
+| `<prefix>:{<namespace>}:configs` | Hash | configs of an application |
+| `<prefix>:{<namespace>}:changed` | Pub/Sub channel | change notification of the namespace |
+| `<prefix>:scope:{<scope>}:configs` | Hash | configs of a scope |
+| `<prefix>:scope:{<scope>}:changed` | Pub/Sub channel | change notification of the scope |
 
-Em cada Hash, o campo é o nome da config e o valor é um documento JSON (seção 4).
+In each Hash, the field is the name of the config and the value is a JSON (section 4).
 
-Exemplo com o prefix padrão:
+Example with the default prefix:
 
 ```
 nexus:{checkout-api}:configs
@@ -56,9 +55,9 @@ nexus:scope:{payments}:configs
 nexus:scope:{payments}:changed
 ```
 
-## 4. Documento de uma config
+## 4. Config format
 
-Cada valor do Hash DEVE ser um objeto JSON (UTF-8) com estes campos:
+Each value of the Hash MUST be a JSON object (UTF-8) with these fields:
 
 ```json
 {
@@ -68,156 +67,157 @@ Cada valor do Hash DEVE ser um objeto JSON (UTF-8) com estes campos:
 }
 ```
 
-| Campo | Obrigatório | Descrição |
+| Field | Required | Description |
 |---|---|---|
-| `type` | sim | Um de `boolean`, `integer`, `float`, `string`, `object`, `array`. |
-| `value` | sim | O valor, que DEVE ser compatível com `type` (tabela abaixo). |
-| `last_modified_at` | não | Instante da última alteração, em RFC 3339, em UTC (sufixo `Z`). **Apenas informativo**. |
+| `type` | yes | One of `boolean`, `integer`, `float`, `string`, `object`, `array`. |
+| `value` | yes | The value, which MUST be compatible with `type` (table below). |
+| `last_modified_at` | no | Time of the last change, in RFC 3339, in UTC (`Z` suffix). **Informative only**. |
 
-O leitor DEVE ignorar campos desconhecidos, para permitir a evolução do formato.
+Readers MUST ignore unknown fields, so that the format can evolve.
 
-O dashboard DEVE preencher `last_modified_at`. O leitor NÃO DEVE descartar uma config porque esse
-campo está ausente ou inválido: assim, uma edição manual sem a data continua funcionando.
+The dashboard MUST fill in `last_modified_at`. Readers MUST NOT discard a config because this field is
+missing or invalid: this way, a manual change without the date still works.
 
-Compatibilidade entre `type` e `value`:
+Compatibility between `type` and `value`:
 
-| `type` | `value` aceito |
+| `type` | Accepted `value` |
 |---|---|
-| `boolean` | `true` ou `false` |
-| `integer` | número JSON de valor inteiro, no intervalo de `int64` (ver também a seção 4.2) |
-| `float` | número JSON finito |
-| `string` | string JSON |
-| `object` | objeto JSON (`{...}`) |
-| `array` | array JSON (`[...]`) |
+| `boolean` | `true` or `false` |
+| `integer` | JSON number without a decimal part or exponent, in the `int64` range (see also section 4.2) |
+| `float` | finite JSON number |
+| `string` | JSON string |
+| `object` | JSON object (`{...}`) |
+| `array` | JSON array (`[...]`) |
 
-Para `integer`, o que conta é o **valor**, não a escrita: `3000`, `3000.0` e `3e3` são o mesmo
-inteiro. O JavaScript não consegue distingui-los depois do `JSON.parse`, e a mesma config deve
-ter o mesmo resultado em todas as bibliotecas. O escritor DEVERIA gravar a forma simples
-(`3000`).
+Writers MUST write an `integer` without a decimal part or exponent: `3000`, not `3000.0` or `3e3`. Go
+discards those other forms. TypeScript accepts them, because JavaScript cannot tell them apart after
+`JSON.parse`.
 
-### 4.1 Exemplos de validação
+### 4.1 Validation examples
 
-Casos que os leitores usam como referência. Um escritor DEVERIA rejeitar na gravação tudo o que
-o leitor descartaria. Nos exemplos, `"…"` representa um `last_modified_at` válido.
+Cases that readers use as reference. They are in
+[`testdata/configs.json`](../testdata/configs.json), along with more specific ones, and every library
+runs them as tests. Writers SHOULD reject everything that readers would discard. In the examples, `"…"`
+stands for a valid `last_modified_at`.
 
-| Documento | Resultado | Motivo |
+| Config | Result | Reason |
 |---|---|---|
-| `{"type":"boolean","value":true,"last_modified_at":"2026-12-27T18:09:00Z"}` | válido | |
-| `{"type":"boolean","value":"true","last_modified_at":"…"}` | inválido | string não é `boolean` |
-| `{"type":"integer","value":3000,"last_modified_at":"…"}` | válido | |
-| `{"type":"integer","value":3000.0,"last_modified_at":"…"}` | válido | o valor é inteiro |
-| `{"type":"integer","value":1e3,"last_modified_at":"…"}` | válido | o valor é inteiro (1000) |
-| `{"type":"integer","value":3000.5,"last_modified_at":"…"}` | inválido | tem parte fracionária |
-| `{"type":"integer","value":9007199254740993,"last_modified_at":"…"}` | válido em Go, inválido em TypeScript | acima do limite da seção 4.2 |
-| `{"type":"integer","value":9223372036854775808,"last_modified_at":"…"}` | inválido | fora do intervalo de `int64` |
-| `{"type":"float","value":0.05,"last_modified_at":"…"}` | válido | |
-| `{"type":"float","value":3,"last_modified_at":"…"}` | válido | inteiro é um número finito |
-| `{"type":"string","value":"","last_modified_at":"…"}` | válido | string vazia é permitida |
-| `{"type":"string","value":null,"last_modified_at":"…"}` | inválido | `null` não é aceito em nenhum tipo |
-| `{"type":"object","value":{"max_items":10},"last_modified_at":"…"}` | válido | |
-| `{"type":"object","value":[1,2],"last_modified_at":"…"}` | inválido | array não é `object` |
-| `{"type":"array","value":["pix","card"],"last_modified_at":"…"}` | válido | |
-| `{"type":"array","value":{},"last_modified_at":"…"}` | inválido | objeto não é `array` |
-| `{"type":"duration","value":30,"last_modified_at":"…"}` | inválido | `type` desconhecido |
-| `{"type":"boolean","value":true}` | válido | `last_modified_at` é opcional |
-| `{"type":"boolean","value":true,"last_modified_at":"27/12/2026"}` | válido | a data fora do formato é ignorada |
-| `{"type":"boolean","value":true,"last_modified_at":"…","owner":"time-x"}` | válido | campos desconhecidos são ignorados |
-| `{"type":"boolean","value":tru` | inválido | JSON malformado |
+| `{"type":"boolean","value":true,"last_modified_at":"2026-12-27T18:09:00Z"}` | valid | |
+| `{"type":"boolean","value":"true","last_modified_at":"…"}` | invalid | a string is not a `boolean` |
+| `{"type":"integer","value":3000,"last_modified_at":"…"}` | valid | |
+| `{"type":"integer","value":3000.0,"last_modified_at":"…"}` | invalid in Go, accepted in TypeScript | has a decimal part |
+| `{"type":"integer","value":1e3,"last_modified_at":"…"}` | invalid in Go, accepted in TypeScript | has an exponent |
+| `{"type":"integer","value":3000.5,"last_modified_at":"…"}` | invalid | has a fractional part |
+| `{"type":"integer","value":9007199254740993,"last_modified_at":"…"}` | valid in Go, invalid in TypeScript | above the limit of section 4.2 |
+| `{"type":"integer","value":9223372036854775808,"last_modified_at":"…"}` | invalid | out of the `int64` range |
+| `{"type":"float","value":0.05,"last_modified_at":"…"}` | valid | |
+| `{"type":"float","value":3,"last_modified_at":"…"}` | valid | an integer is a finite number |
+| `{"type":"string","value":"","last_modified_at":"…"}` | valid | an empty string is allowed |
+| `{"type":"string","value":null,"last_modified_at":"…"}` | invalid | `null` is not accepted for any type |
+| `{"type":"object","value":{"max_items":10},"last_modified_at":"…"}` | valid | |
+| `{"type":"object","value":[1,2],"last_modified_at":"…"}` | invalid | an array is not an `object` |
+| `{"type":"array","value":["pix","card"],"last_modified_at":"…"}` | valid | |
+| `{"type":"array","value":{},"last_modified_at":"…"}` | invalid | an object is not an `array` |
+| `{"type":"duration","value":30,"last_modified_at":"…"}` | invalid | unknown `type` |
+| `{"type":"boolean","value":true}` | valid | `last_modified_at` is optional |
+| `{"type":"boolean","value":true,"last_modified_at":"27/12/2026"}` | valid | a date in another format is ignored |
+| `{"type":"boolean","value":true,"last_modified_at":"…","owner":"team-x"}` | valid | unknown fields are ignored |
+| `{"type":"boolean","value":tru` | invalid | malformed JSON |
 
-### 4.2 Limite de inteiros em JavaScript
+### 4.2 Integer limit in JavaScript
 
-O `number` do JavaScript só representa inteiros sem perda entre −(2^53−1) e 2^53−1
-(±9.007.199.254.740.991).
+The JavaScript `number` only represents integers without loss between −(2^53−1) and 2^53−1
+(±9,007,199,254,740,991).
 
-- Em Go, `integer` aceita todo o intervalo de `int64`.
-- Em TypeScript, um `integer` fora do limite é tratado como config inválida: log + fallback.
-- Dentro de um `object` ou `array`, o `JSON.parse` arredonda números acima do limite **sem
-  aviso**.
-- O dashboard DEVERIA alertar ao salvar um número acima do limite, inclusive dentro de `object`
-  e `array`, informando que ele não funcionará em projetos TypeScript.
-- Um escritor em JavaScript ou Flutter web tem a mesma limitação e DEVE tratar esses números sem
-  convertê-los para o número comum da linguagem (por exemplo, com `BigInt`).
-- Para valores maiores, como IDs longos, use `string`.
+- In Go, `integer` accepts the whole `int64` range.
+- In TypeScript, an `integer` beyond the limit is treated as an invalid config: log + fallback.
+- Inside an `object` or `array`, `JSON.parse` rounds numbers beyond the limit **without warning**.
+- The dashboard SHOULD warn when saving a number beyond the limit, including inside an `object` or
+  `array`, telling that it will not work in TypeScript projects.
+- A writer in JavaScript or Flutter web has the same limitation and MUST handle these numbers without
+  converting them to the common number type of the language (for example, with `BigInt`).
+- For larger values, such as long IDs, use `string`.
 
-## 5. Protocolo de escrita
+## 5. Write protocol
 
-Toda alteração é feita em dois passos: **gravar** e, depois que a gravação der certo, **avisar**
-no canal do grupo. O leitor ignora o conteúdo da mensagem: ela só indica que o grupo mudou.
+Every change takes two steps: **write** and, after the write succeeds, **notify** in the channel of the
+group. Readers ignore the content of the message: it only tells that the group has changed.
 
-### 5.1 Criar ou atualizar
+### 5.1 Create or update
 
 ```
 HSET    nexus:{checkout-api}:configs new_checkout_flow '{"type":"boolean","value":true,"last_modified_at":"2026-12-27T18:09:00Z"}'
 PUBLISH nexus:{checkout-api}:changed 1
 ```
 
-Várias configs do mesmo grupo PODEM ser gravadas em um único `HSET`, seguido de um único
-`PUBLISH`.
+Several configs of the same group MAY be written in a single `HSET`, followed by a single `PUBLISH`.
 
-### 5.2 Remover
+### 5.2 Remove
 
 ```
 HDEL    nexus:{checkout-api}:configs new_checkout_flow
 PUBLISH nexus:{checkout-api}:changed 1
 ```
 
-### 5.3 Esvaziar um grupo
+### 5.3 Empty a group
 
 ```
 DEL     nexus:{checkout-api}:configs
 PUBLISH nexus:{checkout-api}:changed 1
 ```
 
-### 5.4 Edições simultâneas
+### 5.4 Simultaneous edits
 
-Para não sobrescrever a alteração de outra pessoa, o escritor DEVERIA conferir, antes de gravar,
-se o valor atual ainda é o que foi exibido para edição. A conferência e a gravação precisam ser
-atômicas (`WATCH`/`MULTI`/`EXEC` ou um script Lua).
+To avoid overwriting someone else's change, writers SHOULD check, before writing, that the current value
+is still the one that was shown for editing. The check and the write must be atomic
+(`WATCH`/`MULTI`/`EXEC` or a Lua script).
 
-### 5.5 Por que avisar
+### 5.5 Why notify
 
-No modo `memory`, as bibliotecas só recarregam um grupo ao serem avisadas. Uma escrita sem
-`PUBLISH` só chega às aplicações se o servidor tiver keyspace notifications (seção 6.1), se a
-aplicação tiver ligado a recarga periódica, ou em uma reconexão ou reinício.
+In `memory` mode, libraries only load the configs again when notified. A write without `PUBLISH` only
+reaches the applications if the server has keyspace notifications (section 6.1), if the application has
+turned on the periodic refresh, or after a reconnection or restart.
 
-## 6. Configuração do Redis
+## 6. Redis setup
 
-### 6.1 Keyspace notifications (opcional)
+### 6.1 Keyspace notifications (optional)
 
-Com elas, o próprio Redis avisa quando uma chave muda, o que inclui edições manuais pelo
-`redis-cli`. Vêm desligadas por padrão. Para ligar:
+With them, Redis itself notifies when a key changes, which includes manual changes made with
+`redis-cli`. They are off by default. To turn them on:
 
 ```
 CONFIG SET notify-keyspace-events Kgh
 ```
 
-O valor substitui a configuração atual: se o servidor já usa outras opções, some a elas. Em Redis
-Cluster, a v1 das bibliotecas não usa keyspace notifications.
+This replaces the current setting: if the server already uses other flags, add to them. In Redis
+Cluster, each node only notifies the changes in its own keys, so a manual change may not be noticed.
 
-### 6.2 Onde guardar as configs
+### 6.2 Where to keep the configs
 
-Recomendado, em ordem de preferência:
+Recommended, in order of preference:
 
-1. Uma instância exclusiva, com `maxmemory-policy noeviction`.
-2. Um DB exclusivo, em uma instância que não remova chaves sem expiração.
+1. A dedicated instance, with `maxmemory-policy noeviction`.
+2. A dedicated DB, in an instance that does not evict keys without expiration.
 
-A remoção de chaves por falta de memória vale para a **instância inteira**. Com uma política como
-`allkeys-lru`, as configs podem ser apagadas mesmo em um DB exclusivo. As chaves do Nexus NÃO
-DEVEM ter expiração.
+Eviction by lack of memory applies to the **whole instance**. With a policy such as `allkeys-lru`, the
+configs can be deleted even in a dedicated DB. Nexus keys MUST NOT have an expiration.
 
-O Redis Cluster só tem o DB 0. O Pub/Sub não é separado por DB: com o mesmo prefix em dois DBs da
-mesma instância, um aviso causa recargas desnecessárias, mas inofensivas.
+Redis SHOULD have persistence (RDB or AOF). If it restarts empty, for the applications it is as if the
+configs had been deleted, and they start using the fallbacks.
 
-### 6.3 Isolamento
+Redis Cluster only has DB 0. Pub/Sub is not separated by DB: with the same prefix in two DBs of an
+instance, a notification causes unnecessary but harmless loads.
 
-A separação entre namespaces e scopes evita acesso por engano, mas não é segurança: quem tem a
-credencial do Redis lê todos os grupos. Para bloquear de fato, use as ACLs do Redis. **Segredos
-não devem ser guardados em remote config.**
+### 6.3 Isolation
 
-## 7. Comportamento do leitor (informativo)
+Separating namespaces and scopes avoids access by mistake, but it is not security: whoever has the Redis
+credentials can read all groups. To actually block access, use Redis ACLs. **Secrets must not be stored
+in remote configs.**
 
-- No modo `memory`, carrega cada grupo com `HGETALL`; no modo `direct`, lê cada config com `HGET`.
-- Uma config inválida é **descartada** e registrada em log; as demais do grupo são carregadas
-  normalmente.
-- Um grupo que não existe é carregado vazio, sem erro.
-- Se a carga de um grupo falhar, o leitor mantém os últimos valores válidos.
+## 7. Reader behavior (informative)
+
+- In `memory` mode, each group is loaded with `HGETALL`. In `direct` mode, each config is read with
+  `HGET`.
+- An invalid config is **discarded** and logged. The others in the group are loaded normally.
+- A group that does not exist is loaded as empty, without error.
+- If loading a group fails, the reader keeps the last valid values.
