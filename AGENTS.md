@@ -15,7 +15,7 @@ gerenciadas por um dashboard em Flutter (Android, desktop e web).
   mudança antes de implementar algo diferente.
 - Se mudar o formato ou o comportamento, atualize a SPEC ou o DESIGN no mesmo PR.
 - As bibliotecas em Go e TypeScript devem se comportar da mesma forma. As exceções estão
-  documentadas, como o limite de inteiros do JavaScript.
+  documentadas na SPEC (§4), como o limite de inteiros do JavaScript.
 - Não implemente itens de "Implementação futura" do DESIGN sem combinar antes.
 - Não faça commit, push ou merge sem autorização do autor.
 - Documentação em `docs/` e neste arquivo em português; README, código, comentários e commits em
@@ -25,7 +25,7 @@ gerenciadas por um dashboard em Flutter (Android, desktop e web).
 ## Estado atual
 
 - [x] Definição das bibliotecas (SPEC e DESIGN)
-- [ ] Go: validação do documento, com os exemplos da SPEC §4.1 como testes
+- [x] Go: validação de uma config, com os exemplos da SPEC §4.1 como testes
 - [ ] Go: interface `Provider` e `LocalProvider`
 - [ ] Go: leituras com log e fallback, nos modos `memory` e `direct`
 - [ ] Go: `Start`, `Close`, `Ready` e atualização por avisos
@@ -37,4 +37,5 @@ gerenciadas por um dashboard em Flutter (Android, desktop e web).
 
 - O Flutter web não abre conexão TCP, então não fala direto com o Redis. Será preciso uma API entre
   os dois.
-- O dashboard deve alertar sobre inteiros acima de 2^53−1 (SPEC §4.2).
+- O dashboard deve alertar sobre inteiros acima de 2^53−1 (SPEC §4.2) e gravar inteiros sem casa
+  decimal: em Dart, `jsonEncode(3000.0)` pode gerar `3000.0`.
