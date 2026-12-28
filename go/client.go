@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync/atomic"
+	"sync"
 	"time"
 )
 
@@ -48,6 +48,10 @@ type Options struct {
 	// It is 500ms by default.
 	ReadTimeout time.Duration
 
+	// RefreshInterval makes ModeMemory load all configs again at this interval,
+	// besides when the provider notifies a change. It is off by default.
+	RefreshInterval time.Duration
+
 	// FallbackLogInterval is the minimum time between logs of the same config
 	// returning its fallback for the same reason. It is one minute by default.
 	FallbackLogInterval time.Duration
@@ -64,15 +68,27 @@ type Options struct {
 type Client struct {
 	Reader
 
-	provider    Provider
-	mode        Mode
-	readTimeout time.Duration
-	logger      *slog.Logger
-	fallbackLog *fallbackLog
+	provider        Provider
+	mode            Mode
+	readTimeout     time.Duration
+	refreshInterval time.Duration
+	logger          *slog.Logger
+	fallbackLog     *fallbackLog
 
-	// groups has an entry for each group that the application can read. The
-	// pointer is nil until the group is loaded into memory.
-	groups map[Group]*atomic.Pointer[map[string]config]
+	// configs has the configs in memory, by group and name. It has an entry for
+	// each group that the application can read, which is nil until loaded.
+	configs map[Group]map[string]config
+	ready   bool         // all groups were loaded at least once
+	mu      sync.RWMutex // guards configs and ready
+
+	changed    chan struct{} // receives a signal when the provider notifies a change
+	subscribed bool          // the provider is already notifying changes
+
+	// lifecycle guards cancel and closed. cancel is nil until Start is called.
+	lifecycle  sync.Mutex
+	cancel     context.CancelFunc
+	closed     bool
+	background sync.WaitGroup
 }
 
 // New validates opts and returns a Client. It does not access the provider.
@@ -88,6 +104,9 @@ func New(opts Options) (*Client, error) {
 	}
 	if opts.ReadTimeout < 0 {
 		return nil, errors.New("nexus: read timeout cannot be negative")
+	}
+	if opts.RefreshInterval < 0 {
+		return nil, errors.New("nexus: refresh interval cannot be negative")
 	}
 	if opts.FallbackLogInterval < 0 {
 		return nil, errors.New("nexus: fallback log interval cannot be negative")
@@ -106,24 +125,26 @@ func New(opts Options) (*Client, error) {
 	}
 
 	namespace := Group{Kind: GroupNamespace, Name: opts.Namespace}
-	groups := map[Group]*atomic.Pointer[map[string]config]{
-		namespace:                             {},
-		{Kind: GroupScope, Name: globalScope}: {},
+	configs := map[Group]map[string]config{
+		namespace:                             nil,
+		{Kind: GroupScope, Name: globalScope}: nil,
 	}
 	for _, scope := range opts.Scopes {
 		if !validName(scope) {
 			return nil, fmt.Errorf("nexus: invalid scope %q", scope)
 		}
-		groups[Group{Kind: GroupScope, Name: scope}] = &atomic.Pointer[map[string]config]{}
+		configs[Group{Kind: GroupScope, Name: scope}] = nil
 	}
 
 	client := &Client{
-		provider:    opts.Provider,
-		mode:        opts.Mode,
-		readTimeout: opts.ReadTimeout,
-		logger:      opts.Logger,
-		fallbackLog: newFallbackLog(opts.Logger, opts.FallbackLogInterval),
-		groups:      groups,
+		provider:        opts.Provider,
+		mode:            opts.Mode,
+		readTimeout:     opts.ReadTimeout,
+		refreshInterval: opts.RefreshInterval,
+		logger:          opts.Logger,
+		fallbackLog:     newFallbackLog(opts.Logger, opts.FallbackLogInterval),
+		configs:         configs,
+		changed:         make(chan struct{}, 1),
 	}
 	client.Reader = Reader{client: client, group: namespace}
 	return client, nil
@@ -158,24 +179,28 @@ func (c *Client) load(ctx context.Context, group Group) error {
 		}
 		configs[key] = cfg
 	}
-	c.groups[group].Store(&configs)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.configs[group] = configs
 	return nil
 }
 
 // find returns a config from memory or from the provider, depending on the
 // mode.
 func (c *Client) find(ctx context.Context, group Group, key string) (config, error) {
-	loaded, declared := c.groups[group]
+	c.mu.RLock()
+	configs, declared := c.configs[group]
+	c.mu.RUnlock()
 	if !declared {
 		return config{}, errNotDeclared
 	}
 
 	if c.mode == ModeMemory {
-		configs := loaded.Load()
 		if configs == nil {
 			return config{}, errNotLoaded
 		}
-		cfg, found := (*configs)[key]
+		cfg, found := configs[key]
 		if !found {
 			return config{}, errNotFound
 		}

@@ -9,7 +9,8 @@ import (
 )
 
 var (
-	_ Provider = LocalProvider{}
+	_ Provider   = LocalProvider{}
+	_ Subscriber = LocalProvider{}
 
 	testNamespace = Group{Kind: GroupNamespace, Name: "checkout-api"}
 	testGlobal    = Group{Kind: GroupScope, Name: "global"}

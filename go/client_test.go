@@ -50,9 +50,7 @@ func newTestClient(t *testing.T, provider Provider, mode Mode) (*Client, *bytes.
 }
 
 func loadAll(t *testing.T, client *Client) {
-	for group := range client.groups {
-		assert.NoError(t, client.load(context.Background(), group))
-	}
+	assert.NoError(t, client.update(context.Background()))
 }
 
 func TestNew(t *testing.T) {
@@ -85,7 +83,8 @@ func TestNew(t *testing.T) {
 			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, Scopes: []string{"a b"}}, "scope"},
 			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, Mode: 9}, "mode"},
 			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, ReadTimeout: -1}, "timeout"},
-			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, FallbackLogInterval: -1}, "interval"},
+			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, FallbackLogInterval: -1}, "log interval"},
+			{Options{Namespace: "checkout-api", Provider: LocalProvider{}, RefreshInterval: -1}, "refresh interval"},
 		}
 		for _, test := range tests {
 			_, err := New(test.opts)

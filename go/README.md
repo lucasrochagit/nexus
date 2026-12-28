@@ -5,6 +5,55 @@ fallback given by the application.
 
 > Status: under development. No version has been released yet. Requires Go 1.27 or later.
 
+## Getting started
+
+```go
+client, err := nexus.New(nexus.Options{
+	Namespace: "checkout-api",       // the application's own configs
+	Scopes:    []string{"payments"}, // other scopes it reads
+	Provider:  provider,
+})
+if err != nil {
+	log.Fatal(err) // invalid options
+}
+defer client.Close()
+
+ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+defer cancel()
+if err := client.Start(ctx); err != nil {
+	slog.Warn("remote configs unavailable, using fallbacks", "error", err)
+}
+
+client.GetBool(ctx, "new_checkout_flow", false)               // namespace
+client.Global().GetBool(ctx, "maintenance", false)            // global scope
+client.Scope("payments").GetInt(ctx, "max_installments", 12)  // declared scope
+```
+
+If `Start` fails, it keeps trying in the background, so the application chooses between stopping and
+going on with the fallbacks. `client.Ready()` reports whether the first load has succeeded, which is
+useful for health checks.
+
+To test an application without Redis, use `LocalProvider`:
+
+```go
+provider := nexus.LocalProvider{
+	Namespace: map[string]any{"new_checkout_flow": true},
+	Global:    map[string]any{"maintenance": false},
+	Scopes:    map[string]map[string]any{"payments": {"max_installments": 6}},
+}
+```
+
+## Modes
+
+| | `ModeMemory` (default) | `ModeDirect` |
+|---|---|---|
+| Reads | From memory | From the provider, on every read |
+| Changes | Arrive when the provider notifies them | Seen on the next read |
+| Provider unavailable | Uses the last loaded values | Uses the fallback |
+
+In `ModeMemory`, set `RefreshInterval` to also load all configs periodically. It is off by default,
+but without it a provider that does not notify changes is only read in `Start`.
+
 ## Reading configs
 
 Prefer the method named after the config type:

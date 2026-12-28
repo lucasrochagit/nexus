@@ -42,10 +42,11 @@ type Provider interface {
 	GetAll(ctx context.Context, group Group) (map[string][]byte, error)
 }
 
-// Subscriber is implemented by providers that can tell when a group changes.
+// Subscriber is implemented by providers that can tell when a config changes.
 type Subscriber interface {
-	// Subscribe starts listening for changes and returns. Until ctx is done, it
-	// calls onChange with each group that changes and, after reconnecting to
-	// the source, with all groups, because changes may have been missed.
-	Subscribe(ctx context.Context, groups []Group, onChange func(Group)) error
+	// Subscribe starts listening for changes in groups and returns. ctx limits
+	// only the subscription; the provider listens until it is closed. It calls
+	// onChange when a config changes and after reconnecting to the source,
+	// because changes may have been missed.
+	Subscribe(ctx context.Context, groups []Group, onChange func()) error
 }

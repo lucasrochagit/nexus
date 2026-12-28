@@ -72,7 +72,7 @@ O modo é definido na criação e não precisa ser informado.
 | | `memory` (padrão) | `direct` |
 |---|---|---|
 | Leitura | Da memória | Uma ida ao provider por leitura |
-| Mudança no valor | Recarrega o grupo ao ser avisado | Vale na próxima leitura |
+| Mudança no valor | Recarrega as configs ao ser avisado | Vale na próxima leitura |
 | Redis fora do ar | Usa o último valor conhecido | Log + fallback |
 | `start` | Carrega os grupos e passa a ouvir mudanças | Testa a conexão |
 
@@ -142,8 +142,9 @@ O nome do prefixo é configurável (padrão `nexus`), mas ele não pode ser desl
 
 - A recarga periódica vem **desligada**, para não forçar consultas que a aplicação não quer. Liga
   ao informar `RefreshInterval` (Go) ou `refreshIntervalMs` (TypeScript).
-- Avisos do mesmo grupo em um intervalo curto (cerca de 100 ms) viram **uma única recarga**. Se
-  chegar um aviso durante a recarga, a biblioteca faz mais uma ao terminar.
+- Um aviso recarrega **todos** os grupos da aplicação, não só o que mudou. São poucos por aplicação, e
+  assim a biblioteca não precisa controlar quais estão pendentes.
+- Avisos que chegam durante uma recarga viram **uma única recarga** a mais, feita ao terminar.
 - Cada grupo é trocado inteiro: uma leitura nunca vê um grupo pela metade.
 - **Sem contador de versão.** O design anterior usava uma chave `:version` para decidir se devia
   recarregar; os avisos cumprem esse papel, e a escrita fica mais simples.
@@ -152,11 +153,11 @@ O nome do prefixo é configurável (padrão `nexus`), mas ele não pode ser desl
 
 Os últimos valores válidos são sempre mantidos.
 
-A biblioteca registra o erro em log e tenta de novo com espera crescente, de até 1 minuto, mesmo com
-a recarga periódica desligada. Vale para qualquer erro, inclusive uma senha errada.
+A biblioteca registra o erro em log e tenta de novo a cada 10 segundos, mesmo com a recarga
+periódica desligada. Vale para qualquer erro, inclusive uma senha errada.
 
 **Por quê:** separar falhas temporárias de permanentes obrigaria quem cria um provider a classificar
-cada erro. Uma tentativa por minuto não pesa, e a aplicação se recupera sozinha quando o problema é
+cada erro. Uma tentativa a cada 10 segundos não pesa, e a aplicação se recupera sozinha quando o problema é
 corrigido.
 
 Config inválida e grupo inexistente não são falhas de carga (`SPEC.md` §7).
@@ -164,7 +165,7 @@ Config inválida e grupo inexistente não são falhas de carga (`SPEC.md` §7).
 ### D9. Inicialização em duas etapas
 
 - A criação só valida as opções, sem acessar a rede.
-- `start` faz a primeira carga. Se falhar, informa o erro, e a aplicação decide se para ou segue
+- `start` se inscreve nos avisos e faz a primeira carga. Se uma das duas falhar, informa o erro, e a aplicação decide se para ou segue
   com os fallbacks. Se seguir, a biblioteca continua tentando em segundo plano, conforme D8.
 - `close` encerra a sincronização e fecha só o que a biblioteca abriu.
 - `Ready()` (Go) ou `ready` (TypeScript) indica se o `start` já foi concluído com sucesso, na
@@ -177,7 +178,7 @@ Config inválida e grupo inexistente não são falhas de carga (`SPEC.md` §7).
 |---|---|---|
 | `get(group, key)` | Sim | Buscar uma config (`direct`) |
 | `getAll(group)` | Sim | Carregar um grupo (`memory`) |
-| `subscribe(groups, onChange)` | Não | Avisar que um grupo mudou |
+| `subscribe(groups, onChange)` | Não | Avisar que alguma config mudou |
 | `close()` | Não | Encerrar o que o provider abriu |
 
 ```go
@@ -188,7 +189,7 @@ type Provider interface {
 
 // Opcionais, detectadas pela biblioteca.
 type Subscriber interface {
-    Subscribe(ctx context.Context, groups []Group, onChange func(Group)) error
+    Subscribe(ctx context.Context, groups []Group, onChange func()) error
 }
 // io.Closer
 ```
@@ -199,7 +200,7 @@ type Group = { kind: "namespace" | "scope"; name: string };
 interface Provider {
   get(group: Group, key: string): Promise<string | undefined>;
   getAll(group: Group): Promise<Record<string, string>>;
-  subscribe?(groups: Group[], onChange: (group: Group) => void): Promise<void>;
+  subscribe?(groups: Group[], onChange: () => void): Promise<void>;
   close?(): Promise<void>;
 }
 ```
@@ -212,17 +213,18 @@ Regras para quem cria um provider:
 1. **Diferenciar "não existe" de "falhou".** Senão, uma queda pareceria remoção de configs.
 2. **Só transportar.** Devolve o JSON da config (`SPEC.md` §4) como texto; a biblioteca valida,
    registra os logs e aplica o fallback.
-3. **Avisar o grupo que mudou, não o valor.** Avisos repetidos ou fora de ordem não causam
-   problema.
-4. **Avisar todos os grupos ao reconectar**, porque avisos podem ter se perdido.
+3. **Avisar só que algo mudou.** A biblioteca busca os valores. Avisos repetidos ou fora de ordem não
+   causam problema.
+4. **Avisar ao reconectar**, porque avisos podem ter se perdido.
 
-Em Go, `Subscribe` começa a escutar e retorna; a escuta dura até o `ctx` terminar.
+`subscribe` começa a escutar e retorna; a escuta dura até o `close`. Em Go, o `ctx` limita só a
+inscrição.
 
 ### D11. Provider de Redis
 
 - Aceita um **client pronto** ou uma **URL**. Quem cria a conexão a fecha.
 - Escuta o canal `:changed` e as keyspace notifications (`SPEC.md` §6.1). As duas podem avisar da
-  mesma alteração; o agrupamento de D7 resulta em uma recarga só. Não há opção para escolher uma
+  mesma alteração, e o pior caso é recarregar duas vezes, com o mesmo resultado. Não há opção para escolher uma
   delas, porque escolher keyspace com o recurso desligado no servidor deixaria a aplicação sem
   atualizações.
 - Em Go, usa `go-redis` e fica no pacote `redisprovider`, no mesmo módulo do núcleo. A biblioteca

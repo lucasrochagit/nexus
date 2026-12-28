@@ -42,6 +42,12 @@ func (p LocalProvider) GetAll(_ context.Context, group Group) (map[string][]byte
 	return configs, nil
 }
 
+// Subscribe implements Subscriber. The configs never change, so there is nothing
+// to notify.
+func (p LocalProvider) Subscribe(context.Context, []Group, func()) error {
+	return nil
+}
+
 func (p LocalProvider) values(group Group) map[string]any {
 	switch {
 	case group.Kind == GroupNamespace:
