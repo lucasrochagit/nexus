@@ -43,7 +43,7 @@ mesmo grupo no mesmo slot (em Redis standalone elas não têm efeito).
 | `<prefix>:scope:{<scope>}:configs` | Hash | configs de um scope |
 | `<prefix>:scope:{<scope>}:changed` | Canal Pub/Sub | aviso de mudança no scope |
 
-Em cada Hash, o campo é o nome da config e o valor é um documento JSON (seção 4).
+Em cada Hash, o campo é o nome da config e o valor é um JSON (seção 4).
 
 Exemplo com o prefix padrão:
 
@@ -56,7 +56,7 @@ nexus:scope:{payments}:configs
 nexus:scope:{payments}:changed
 ```
 
-## 4. Documento de uma config
+## 4. Formato de uma config
 
 Cada valor do Hash DEVE ser um objeto JSON (UTF-8) com estes campos:
 
@@ -84,29 +84,30 @@ Compatibilidade entre `type` e `value`:
 | `type` | `value` aceito |
 |---|---|
 | `boolean` | `true` ou `false` |
-| `integer` | número JSON de valor inteiro, no intervalo de `int64` (ver também a seção 4.2) |
+| `integer` | número JSON sem casa decimal nem expoente, no intervalo de `int64` (ver também a seção 4.2) |
 | `float` | número JSON finito |
 | `string` | string JSON |
 | `object` | objeto JSON (`{...}`) |
 | `array` | array JSON (`[...]`) |
 
-Para `integer`, o que conta é o **valor**, não a escrita: `3000`, `3000.0` e `3e3` são o mesmo
-inteiro. O JavaScript não consegue distingui-los depois do `JSON.parse`, e a mesma config deve
-ter o mesmo resultado em todas as bibliotecas. O escritor DEVERIA gravar a forma simples
-(`3000`).
+O escritor DEVE gravar um `integer` sem casa decimal nem expoente: `3000`, e não `3000.0` ou `3e3`.
+Go descarta essas outras formas. TypeScript as aceita, porque o JavaScript não consegue
+distingui-las depois do `JSON.parse`.
 
 ### 4.1 Exemplos de validação
 
-Casos que os leitores usam como referência. Um escritor DEVERIA rejeitar na gravação tudo o que
+Casos que os leitores usam como referência. Eles estão em
+[`testdata/configs.json`](../testdata/configs.json), com outros mais específicos, e todas as
+bibliotecas os executam como testes. Um escritor DEVERIA rejeitar na gravação tudo o que
 o leitor descartaria. Nos exemplos, `"…"` representa um `last_modified_at` válido.
 
-| Documento | Resultado | Motivo |
+| Config | Resultado | Motivo |
 |---|---|---|
 | `{"type":"boolean","value":true,"last_modified_at":"2026-12-27T18:09:00Z"}` | válido | |
 | `{"type":"boolean","value":"true","last_modified_at":"…"}` | inválido | string não é `boolean` |
 | `{"type":"integer","value":3000,"last_modified_at":"…"}` | válido | |
-| `{"type":"integer","value":3000.0,"last_modified_at":"…"}` | válido | o valor é inteiro |
-| `{"type":"integer","value":1e3,"last_modified_at":"…"}` | válido | o valor é inteiro (1000) |
+| `{"type":"integer","value":3000.0,"last_modified_at":"…"}` | inválido em Go, aceito em TypeScript | tem casa decimal |
+| `{"type":"integer","value":1e3,"last_modified_at":"…"}` | inválido em Go, aceito em TypeScript | tem expoente |
 | `{"type":"integer","value":3000.5,"last_modified_at":"…"}` | inválido | tem parte fracionária |
 | `{"type":"integer","value":9007199254740993,"last_modified_at":"…"}` | válido em Go, inválido em TypeScript | acima do limite da seção 4.2 |
 | `{"type":"integer","value":9223372036854775808,"last_modified_at":"…"}` | inválido | fora do intervalo de `int64` |

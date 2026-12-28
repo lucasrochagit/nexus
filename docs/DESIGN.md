@@ -206,7 +206,7 @@ interface Provider {
 Regras para quem cria um provider:
 
 1. **Diferenciar "não existe" de "falhou".** Senão, uma queda pareceria remoção de configs.
-2. **Só transportar.** Devolve o documento JSON da `SPEC.md` §4 como texto; a biblioteca valida,
+2. **Só transportar.** Devolve o JSON da config (`SPEC.md` §4) como texto; a biblioteca valida,
    registra os logs e aplica o fallback.
 3. **Avisar o grupo que mudou, não o valor.** Avisos repetidos ou fora de ordem não causam
    problema.

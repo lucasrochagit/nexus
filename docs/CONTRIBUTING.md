@@ -71,10 +71,16 @@ prefixo é obrigatório, porque o módulo fica na subpasta `go/`.
 As bibliotecas ficam em `0.x` até o dashboard existir e o contrato da `SPEC.md` ser validado de
 ponta a ponta.
 
+## Comentários no código
+
+Os comentários explicam só o próprio código e se bastam. Não citam arquivos de `docs/`: se uma
+regra for necessária para entender o trecho, ela é explicada ali mesmo.
+
 ## Testes
 
-Código novo vem com testes. Os exemplos de validação da `SPEC.md` (§4.1) são casos de teste
-obrigatórios nas duas bibliotecas.
+Código novo vem com testes. Os casos de validação de
+[`testdata/configs.json`](../testdata/configs.json) são obrigatórios nas duas bibliotecas; o
+campo `valid_in` diz em quais delas a config é válida.
 
 Biblioteca Go:
 
@@ -82,6 +88,20 @@ Biblioteca Go:
 cd go
 go vet ./...
 go test -race ./...
+```
+
+Os testes em Go usam o `assert` do [testify](https://github.com/stretchr/testify). Cada função
+testada tem uma função `Test`, com um subteste por comportamento, descrito por `Should ...`:
+
+```go
+func TestValidName(t *testing.T) {
+	t.Run("Should return true if name is valid", func(t *testing.T) {
+		assert.True(t, validName("checkout-api"))
+	})
+	t.Run("Should return false if name is invalid", func(t *testing.T) {
+		assert.False(t, validName("a:b"))
+	})
+}
 ```
 
 Os comandos da biblioteca TypeScript e do dashboard entram aqui quando eles forem criados.
