@@ -4,7 +4,8 @@ A simple and lightweight way to create and manage remote configurations for your
 Nexus centralizes application settings in Redis and makes them available to Go and Node.js
 backends.
 
-> Status: under development. No version has been released yet.
+> Status: early stage. The Go library can already be used, but its API may change before 1.0.0. The
+> TypeScript library and the dashboard are planned.
 
 ## Repository layout
 

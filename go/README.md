@@ -9,7 +9,7 @@ maxItems := client.GetInt(ctx, "max_items", 10)
 If `max_items` exists, you get its current value. If it does not, or Redis is down, you get `10` and
 a log telling why. A read never returns an error.
 
-> **Status:** under development. No version has been released yet, and the API may change.
+> **Status:** early release. The API may change before 1.0.0.
 
 ## Features
 
