@@ -213,20 +213,154 @@ provider := localprovider.Provider{
 
 ### Your own
 
-Any type with these two methods is a provider:
+If your configs are somewhere else, you can write your own provider. It is any type with the methods
+`Get` and `GetAll`. Two others are optional, and the library finds out by itself whether they exist:
+
+| Method | Required | Purpose |
+|---|---|---|
+| `Get` | Yes | Reads one config. Used in `ModeDirect` |
+| `GetAll` | Yes | Reads all configs of a namespace or scope. Used in `ModeMemory` |
+| `Subscribe` | No | Notifies the library when something changes |
+| `Close` | No | Closes what the provider has opened |
+
+This example has all of them. It keeps the configs in PostgreSQL, using
+[pgx](https://github.com/jackc/pgx):
+
+```sql
+CREATE TABLE configs (
+    kind   text,  -- namespace or scope
+    name   text,  -- such as checkout-api
+    key    text,  -- such as max_items
+    config jsonb, -- such as {"type": "integer", "value": 50}
+    PRIMARY KEY (kind, name, key)
+);
+```
 
 ```go
-type Provider interface {
-	Get(ctx context.Context, group Group, key string) (data []byte, found bool, err error)
-	GetAll(ctx context.Context, group Group) (map[string][]byte, error)
+type PostgresProvider struct {
+	url  string
+	pool *pgxpool.Pool
+	stop context.CancelFunc // set by Subscribe
+}
+
+func NewPostgresProvider(url string) (*PostgresProvider, error) {
+	pool, err := pgxpool.New(context.Background(), url)
+	if err != nil {
+		return nil, err
+	}
+	return &PostgresProvider{url: url, pool: pool}, nil
+}
+
+// Get returns false, and not an error, if the config does not exist.
+func (p *PostgresProvider) Get(ctx context.Context, group nexus.Group, key string) ([]byte, bool, error) {
+	var config []byte
+	err := p.pool.QueryRow(ctx,
+		"SELECT config FROM configs WHERE kind = $1 AND name = $2 AND key = $3",
+		group.Kind, group.Name, key).Scan(&config)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	return config, err == nil, err
+}
+
+// GetAll returns the configs by key. If there are none, the map is empty.
+func (p *PostgresProvider) GetAll(ctx context.Context, group nexus.Group) (map[string][]byte, error) {
+	rows, err := p.pool.Query(ctx,
+		"SELECT key, config FROM configs WHERE kind = $1 AND name = $2",
+		group.Kind, group.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	configs := make(map[string][]byte)
+	for rows.Next() {
+		var key string
+		var config []byte
+		if err := rows.Scan(&key, &config); err != nil {
+			return nil, err
+		}
+		configs[key] = config
+	}
+	return configs, rows.Err()
+}
+
+// Subscribe starts listening in the background and returns.
+func (p *PostgresProvider) Subscribe(_ context.Context, _ []nexus.Group, onChange func()) error {
+	ctx, stop := context.WithCancel(context.Background())
+	p.stop = stop
+	go func() {
+		for ctx.Err() == nil {
+			p.listen(ctx, onChange) // returns if the connection is lost
+			time.Sleep(time.Second)
+		}
+	}()
+	return nil
+}
+
+func (p *PostgresProvider) listen(ctx context.Context, onChange func()) error {
+	conn, err := pgx.Connect(ctx, p.url)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(ctx, "LISTEN configs_changed"); err != nil {
+		return err
+	}
+
+	onChange() // something may have changed while it was not listening
+	for {
+		if _, err := conn.WaitForNotification(ctx); err != nil {
+			return err
+		}
+		onChange()
+	}
+}
+
+// Close is called by client.Close().
+func (p *PostgresProvider) Close() error {
+	if p.stop != nil {
+		p.stop()
+	}
+	p.pool.Close()
+	return nil
 }
 ```
 
-Both return each config as JSON, such as `{"type":"integer","value":50}`. Return an error only if the
-source could not be read: a config that does not exist is not an error.
+To use it, pass it in the options, like any other provider:
 
-A provider can also implement `Subscribe`, to notify changes, and `Close`. Without `Subscribe`, set
-`RefreshInterval` so that the configs are updated.
+```go
+provider, err := NewPostgresProvider("postgres://user:password@localhost:5432/mydb")
+if err != nil {
+	log.Fatal(err)
+}
+client, err := nexus.New(nexus.Options{
+	Namespace: "checkout-api",
+	Provider:  provider,
+})
+```
+
+Whoever changes a config notifies the applications:
+
+```sql
+UPDATE configs SET config = '{"type": "integer", "value": 80}'
+WHERE kind = 'namespace' AND name = 'checkout-api' AND key = 'max_items';
+
+NOTIFY configs_changed;
+```
+
+When writing yours:
+
+- **Return each config as JSON**, with its type and value. The library validates it, logs the problems and
+  applies the fallback.
+- **Tell "does not exist" from "failed".** Return an error only if the source could not be read. In
+  `ModeMemory`, an error keeps the last known values, while an empty result removes them.
+- **Call `onChange` after reconnecting too**, because changes may have been missed. There is no need to
+  tell what changed: the library loads everything again.
+- **Make it safe for concurrent use.** Several requests can call `Get` at the same time.
+
+If your source cannot notify changes, leave `Subscribe` out and set `RefreshInterval`, so that the configs
+are loaded again from time to time.
 
 ## Learn more
 
