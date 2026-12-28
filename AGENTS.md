@@ -29,7 +29,7 @@ gerenciadas por um dashboard em Flutter (Android, desktop e web).
 - [x] Go: interface `Provider` e `LocalProvider`
 - [x] Go: leituras com log e fallback, nos modos `memory` e `direct`
 - [x] Go: `Start`, `Close`, `Ready` e atualização por avisos
-- [ ] Go: `RedisProvider`, no pacote `redisprovider`
+- [x] Go: provider de Redis, no pacote `redisprovider`
 - [ ] TypeScript: mesmas etapas, com `node-redis`
 - [ ] Dashboard: definição
 

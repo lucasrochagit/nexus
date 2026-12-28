@@ -3,6 +3,7 @@ package nexus
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -162,7 +163,7 @@ func TestReaderLogs(t *testing.T) {
 			logs.Reset()
 			assert.Equal(t, 3, test.reader.GetInt(ctx, test.key, 3))
 			assert.Contains(t, logs.String(), test.want)
-			assert.Contains(t, logs.String(), "key="+test.key)
+			assert.Contains(t, logs.String(), fmt.Sprintf("key=%s", test.key))
 			assert.NotContains(t, logs.String(), "hunter2")
 		}
 	})

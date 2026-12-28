@@ -71,6 +71,11 @@ prefixo é obrigatório, porque o módulo fica na subpasta `go/`.
 As bibliotecas ficam em `0.x` até o dashboard existir e o contrato da `SPEC.md` ser validado de
 ponta a ponta.
 
+## Estilo do código
+
+- Prefira a solução mais simples. Só acrescente complexidade se ela resolver um problema real.
+- Em Go, junte strings com `fmt.Sprintf`, e não com o operador `+`.
+
 ## Comentários no código
 
 Os comentários explicam só o próprio código e se bastam. Não citam arquivos de `docs/`: se uma
@@ -89,6 +94,16 @@ cd go
 go vet ./...
 go test -race ./...
 ```
+
+Os testes do `redisprovider` precisam de um Redis e são pulados sem ele. Use um só para testes, porque
+eles gravam chaves com o prefixo `nexus-test` e derrubam conexões:
+
+```
+docker run --rm -p 6379:6379 redis redis-server --notify-keyspace-events Kgh
+```
+
+O endereço vai na variável de ambiente `NEXUS_TEST_REDIS_URL` (por exemplo,
+`redis://localhost:6379`).
 
 Os testes em Go usam o `assert` do [testify](https://github.com/stretchr/testify). Cada função
 testada tem uma função `Test`, com um subteste por comportamento, descrito por `Should ...`:

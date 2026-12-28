@@ -11,7 +11,7 @@ fallback given by the application.
 client, err := nexus.New(nexus.Options{
 	Namespace: "checkout-api",       // the application's own configs
 	Scopes:    []string{"payments"}, // other scopes it reads
-	Provider:  provider,
+	Provider:  redisprovider.New(rdb),
 })
 if err != nil {
 	log.Fatal(err) // invalid options
@@ -32,6 +32,29 @@ client.Scope("payments").GetInt(ctx, "max_installments", 12)  // declared scope
 If `Start` fails, it keeps trying in the background, so the application chooses between stopping and
 going on with the fallbacks. `client.Ready()` reports whether the first load has succeeded, which is
 useful for health checks.
+
+## Providers
+
+### Redis
+
+```go
+import "github.com/lucasrochagit/nexus/go/redisprovider"
+
+// With a go-redis client that the application already has, and closes:
+provider := redisprovider.New(rdb)
+
+// Or with a URL. In this case, client.Close() closes the connection:
+provider, err := redisprovider.NewFromURL("redis://localhost:6379")
+```
+
+The Redis keys start with `nexus`. To use another prefix, set `provider.Prefix = "other"` before
+creating the client.
+
+Changes arrive when whoever writes the configs publishes a message, as the dashboard does. To also
+receive changes made directly in Redis, enable its keyspace notifications
+(`notify-keyspace-events Kgh`). With Redis Cluster, these changes may not be noticed.
+
+### Local
 
 To test an application without Redis, use `LocalProvider`:
 

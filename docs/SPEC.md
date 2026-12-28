@@ -193,7 +193,7 @@ CONFIG SET notify-keyspace-events Kgh
 ```
 
 O valor substitui a configuração atual: se o servidor já usa outras opções, some a elas. Em Redis
-Cluster, a v1 das bibliotecas não usa keyspace notifications.
+Cluster, cada nó só avisa sobre as próprias chaves, então uma edição manual pode não ser percebida.
 
 ### 6.2 Onde guardar as configs
 
@@ -205,6 +205,9 @@ Recomendado, em ordem de preferência:
 A remoção de chaves por falta de memória vale para a **instância inteira**. Com uma política como
 `allkeys-lru`, as configs podem ser apagadas mesmo em um DB exclusivo. As chaves do Nexus NÃO
 DEVEM ter expiração.
+
+O Redis DEVERIA ter persistência (RDB ou AOF). Se ele reiniciar vazio, para as aplicações é como se as
+configs tivessem sido apagadas, e elas passam a usar os fallbacks.
 
 O Redis Cluster só tem o DB 0. O Pub/Sub não é separado por DB: com o mesmo prefix em dois DBs da
 mesma instância, um aviso causa recargas desnecessárias, mas inofensivas.

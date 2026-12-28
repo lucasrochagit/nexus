@@ -32,8 +32,8 @@ func (c *Client) Start(ctx context.Context) error {
 
 	_, notifies := c.provider.(Subscriber)
 	if c.mode == ModeMemory && !notifies && c.refreshInterval == 0 {
-		c.logger.Warn("nexus: configs will not be updated: " +
-			"the provider does not notify changes and RefreshInterval is not set")
+		c.logger.Warn("nexus: configs will not be updated",
+			"reason", "the provider does not notify changes and RefreshInterval is not set")
 	}
 
 	err := c.update(ctx)
